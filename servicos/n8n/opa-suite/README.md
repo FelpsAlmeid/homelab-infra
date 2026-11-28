@@ -57,6 +57,7 @@ Formato real do atendimento (diferente dos exemplos antigos da documentação):
 - **`motivos`:** lista `[{ idMotivo, idAtendente, idDepartamento, data }]`. O campo antigo `id_motivo_atendimento` ainda é lido por compatibilidade.
 - **`evaluations`:** é uma **lista** `[{ metric: "likert", likert: { rating, topic }, date }]`, não o objeto que o nome do filtro `evaluations.likert.rating` sugere. Escala de 1 a 5.
 - **`canal`:** vem em minúsculas (`whatsapp`, `page`…). O banco grava o tipo do catálogo (`Whatsapp`, `Instagram`, `Messenger`, `Page` → **Web Chat**), e não o nome da instância.
+- **Não há o momento em que o atendente assumiu.** A listagem só traz abertura e encerramento, então o **TME histórico** (espera até o primeiro atendimento humano) não sai dela. O painel mostra a espera de quem está na fila agora. Caminhos para o histórico: a primeira mensagem humana pelo endpoint de mensagens (uma chamada por atendimento) ou registrar no sync quando o status passa de `AG` para `EA` (precisão de 5 min).
 
 ## Banco (`noc`, CT 115)
 
@@ -122,3 +123,4 @@ Painel executivo: [`servicos/grafana`](../../grafana/README.md#atendimento-ao-cl
 - Horário comercial real pelo endpoint de períodos do Opa, em vez da regra fixa.
 - Aviso no Zabbix quando o sync parar (o painel já mostra "dados atualizados há X min").
 - Carga histórica dos 30 dias anteriores ao primeiro mês, para a comparação "vs período anterior" do painel.
+- TME histórico (ver "Não há o momento em que o atendente assumiu" acima).
