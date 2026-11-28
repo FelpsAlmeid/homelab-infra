@@ -235,7 +235,8 @@ Página inicial do navegador dos PCs do suporte, para achar a causa de um proble
 - [ ] Relatórios de cadastro (fibra sem ONU, ONUs de clientes inativos ocupando porta, CTOs sem coordenada) · aviso de falha dos fluxos pelo Zabbix · limpeza periódica da tabela `quedas`
 - [ ] Alertas de rádio
 - [x] **Atendimento Opa Suite** ([guia](../servicos/n8n/opa-suite/README.md), 27/11): catálogos diários + atendimentos a cada 5 min (janelas de abertura e encerramento, paginação de 1000), carga histórica manual, Postgres central no [CT 115](../servicos/postgres-noc/README.md), painel executivo para a diretoria; RAM do CT 108 para 4 GB
-- [ ] Atendimento: horário comercial real pelo endpoint de períodos · aviso no Zabbix se o sync parar · 30 dias anteriores carregados para a comparação entre períodos
+- [x] Painel de atendimento v2 no modelo visual do NOC (Business Text), TMA/TME em horas e filtros no próprio painel (28/11)
+- [ ] Atendimento: horário comercial real pelo endpoint de períodos · aviso no Zabbix se o sync parar · 30 dias anteriores carregados para a comparação entre períodos · TME histórico
 - [ ] Importar a CA do Caddy do n8n no notebook de administração
 - [ ] Segunda ferramenta: detalhe de um host
 - [ ] Fluxos de escrita com aprovação humana
