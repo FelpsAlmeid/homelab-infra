@@ -1,0 +1,368 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_POSTGRESQL-NOC",
+      "label": "Postgres - noc",
+      "type": "datasource",
+      "pluginId": "grafana-postgresql-datasource",
+      "pluginName": "PostgreSQL"
+    }
+  ],
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "13.0.0"
+    },
+    {
+      "type": "panel",
+      "id": "marcusolsson-dynamictext-panel",
+      "name": "Business Text",
+      "version": "6.3.1"
+    },
+    {
+      "type": "datasource",
+      "id": "grafana-postgresql-datasource",
+      "name": "PostgreSQL",
+      "version": "1.0.0"
+    }
+  ],
+  "uid": "noc-atend-qualidade",
+  "title": "Atendimento — Qualidade e gargalos",
+  "description": "Atendimento (Opa Suite → n8n → Postgres noc), no modelo visual do NOC. Abas no cabeçalho.",
+  "tags": [
+    "atendimento",
+    "opa-suite",
+    "conecta",
+    "suporte",
+    "gestão"
+  ],
+  "timezone": "America/Fortaleza",
+  "refresh": "5m",
+  "graphTooltip": 0,
+  "editable": true,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5m",
+      "15m",
+      "1h"
+    ]
+  },
+  "schemaVersion": 41,
+  "panels": [
+    {
+      "id": 1,
+      "type": "marcusolsson-dynamictext-panel",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 46
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_POSTGRESQL-NOC}"
+      },
+      "targets": [
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT 'setor' AS k, setor AS v FROM (SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL) s\nUNION ALL SELECT 'atendente', atendente FROM (SELECT DISTINCT atendente FROM opa_atendimentos a\n  WHERE atendente IS NOT NULL AND a.setor IS DISTINCT FROM 'Agentes Virtuais' AND ('__all' IN ($setor) OR a.setor IN ($setor)) AND data_abertura > now() - interval '120 days') s\nUNION ALL SELECT 'motivo', motivo FROM (SELECT DISTINCT motivo FROM opa_atendimentos a\n  WHERE motivo IS NOT NULL AND ('__all' IN ($setor) OR a.setor IN ($setor))) s\nUNION ALL SELECT 'canal', canal FROM (SELECT DISTINCT canal FROM opa_atendimentos WHERE canal IS NOT NULL) s\nORDER BY 1, 2"
+        },
+        {
+          "refId": "S",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT (SELECT EXTRACT(EPOCH FROM (now() - max(executado_em))) / 60 FROM opa_sync_log\n         WHERE fluxo = 'opa_sync_atendimentos') AS sync_min,\n  (SELECT min(data_abertura) FROM opa_atendimentos) AS desde,\n  (SELECT count(*) FROM opa_atendimento_metricas) AS metricas_n,\n  (SELECT count(*) FROM ixc_os) AS os_n,\n  (SELECT count(*) FROM opa_clientes_ref WHERE doc_ref IS NOT NULL) AS clientes_n,\n  (SELECT count(*) FROM escala_atribuicoes) AS escala_n,\n  (SELECT count(*) FROM opa_atendimentos WHERE cliente_ref IS NOT NULL) AS com_cliente_n"
+        },
+        {
+          "refId": "K",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH qb AS (\n  SELECT a.id, coalesce(a.motivo, 'Sem motivo') AS motivo, a.rating, a.data_abertura, a.data_encerramento, EXTRACT(EPOCH FROM (a.data_encerramento - a.data_abertura)) / 60 AS dur,\n    a.cliente_ref IS NOT NULL AS com_cliente,\n    m.id IS NOT NULL AS com_msg, m.abandonado, m.transferido, m.aguardando_cliente_seg, m.tme_seg,\n    EXTRACT(EPOCH FROM (a.data_encerramento - m.primeira_resposta_em)) / 60 AS pos_resposta,\n    EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '24 hours') AS r24, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '48 hours') AS r48, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '168 hours') AS r7d, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.setor IS DISTINCT FROM 'Agentes Virtuais' AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '2 hours') AS reaberto\n  FROM opa_atendimentos a\n  LEFT JOIN opa_atendimento_metricas m ON m.id = a.id\n  WHERE a.status = 'F' AND a.setor IS DISTINCT FROM 'Agentes Virtuais'\n  AND ('__all' IN ($setor) OR a.setor IN ($setor))\n  AND ('__all' IN ($atendente) OR a.atendente IN ($atendente))\n  AND ('__all' IN ($motivo) OR a.motivo IN ($motivo))\n  AND ('__all' IN ($canal) OR a.canal IN ($canal))\n  AND ('__all' IN ($turno) OR ('T1' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '07:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '13:00') OR ('T2' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '13:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '19:00') OR ('T3' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '16:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '21:50'))\n  AND $__timeFilter(a.data_encerramento))\nSELECT count(*) AS fin, count(*) FILTER (WHERE com_cliente) AS com_cliente,\n  count(*) FILTER (WHERE com_cliente AND r24) AS r24,\n  count(*) FILTER (WHERE com_cliente AND r48) AS r48,\n  count(*) FILTER (WHERE com_cliente AND r7d) AS r7d,\n  count(*) FILTER (WHERE com_cliente AND reaberto) AS reabertos,\n  count(*) FILTER (WHERE dur > 60) AS acima1h, count(*) FILTER (WHERE dur > 120) AS acima2h, count(*) FILTER (WHERE dur > 240) AS acima4h,\n  count(*) FILTER (WHERE com_msg) AS com_msg, count(*) FILTER (WHERE abandonado) AS abandonados,\n  count(*) FILTER (WHERE transferido) AS transferidos\nFROM qb"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH qb AS (\n  SELECT a.id, coalesce(a.motivo, 'Sem motivo') AS motivo, a.rating, a.data_abertura, a.data_encerramento, EXTRACT(EPOCH FROM (a.data_encerramento - a.data_abertura)) / 60 AS dur,\n    a.cliente_ref IS NOT NULL AS com_cliente,\n    m.id IS NOT NULL AS com_msg, m.abandonado, m.transferido, m.aguardando_cliente_seg, m.tme_seg,\n    EXTRACT(EPOCH FROM (a.data_encerramento - m.primeira_resposta_em)) / 60 AS pos_resposta,\n    EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '24 hours') AS r24, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '48 hours') AS r48, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '168 hours') AS r7d, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.setor IS DISTINCT FROM 'Agentes Virtuais' AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '2 hours') AS reaberto\n  FROM opa_atendimentos a\n  LEFT JOIN opa_atendimento_metricas m ON m.id = a.id\n  WHERE a.status = 'F' AND a.setor IS DISTINCT FROM 'Agentes Virtuais'\n  AND ('__all' IN ($setor) OR a.setor IN ($setor))\n  AND ('__all' IN ($atendente) OR a.atendente IN ($atendente))\n  AND ('__all' IN ($motivo) OR a.motivo IN ($motivo))\n  AND ('__all' IN ($canal) OR a.canal IN ($canal))\n  AND ('__all' IN ($turno) OR ('T1' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '07:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '13:00') OR ('T2' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '13:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '19:00') OR ('T3' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '16:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '21:50'))\n  AND $__timeFilter(a.data_encerramento))\nSELECT faixa, ord, count(*) AS qtd FROM (\n  SELECT CASE WHEN dur < 15 THEN 'até 15 min' WHEN dur < 30 THEN '15–30 min' WHEN dur < 60 THEN '30 min–1h'\n              WHEN dur < 120 THEN '1–2h' WHEN dur < 240 THEN '2–4h' WHEN dur < 1440 THEN '4–24h' ELSE 'mais de 24h' END AS faixa,\n         CASE WHEN dur < 15 THEN 1 WHEN dur < 30 THEN 2 WHEN dur < 60 THEN 3 WHEN dur < 120 THEN 4 WHEN dur < 240 THEN 5\n              WHEN dur < 1440 THEN 6 ELSE 7 END AS ord\n  FROM qb WHERE dur IS NOT NULL) x GROUP BY 1, 2 ORDER BY 2"
+        },
+        {
+          "refId": "M",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH qb AS (\n  SELECT a.id, coalesce(a.motivo, 'Sem motivo') AS motivo, a.rating, a.data_abertura, a.data_encerramento, EXTRACT(EPOCH FROM (a.data_encerramento - a.data_abertura)) / 60 AS dur,\n    a.cliente_ref IS NOT NULL AS com_cliente,\n    m.id IS NOT NULL AS com_msg, m.abandonado, m.transferido, m.aguardando_cliente_seg, m.tme_seg,\n    EXTRACT(EPOCH FROM (a.data_encerramento - m.primeira_resposta_em)) / 60 AS pos_resposta,\n    EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '24 hours') AS r24, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '48 hours') AS r48, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '168 hours') AS r7d, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.setor IS DISTINCT FROM 'Agentes Virtuais' AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '2 hours') AS reaberto\n  FROM opa_atendimentos a\n  LEFT JOIN opa_atendimento_metricas m ON m.id = a.id\n  WHERE a.status = 'F' AND a.setor IS DISTINCT FROM 'Agentes Virtuais'\n  AND ('__all' IN ($setor) OR a.setor IN ($setor))\n  AND ('__all' IN ($atendente) OR a.atendente IN ($atendente))\n  AND ('__all' IN ($motivo) OR a.motivo IN ($motivo))\n  AND ('__all' IN ($canal) OR a.canal IN ($canal))\n  AND ('__all' IN ($turno) OR ('T1' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '07:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '13:00') OR ('T2' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '13:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '19:00') OR ('T3' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '16:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '21:50'))\n  AND $__timeFilter(a.data_encerramento))\nSELECT motivo, count(*) AS qtd, avg(dur) AS tma,\n  percentile_cont(0.5) WITHIN GROUP (ORDER BY dur) AS tmd,\n  100.0 * count(*) FILTER (WHERE dur > 240) / count(*) AS pct4h,\n  100.0 * count(*) FILTER (WHERE rating >= 4) / nullif(count(rating), 0) AS csat,\n  100.0 * count(*) FILTER (WHERE com_cliente AND r48) / nullif(count(*) FILTER (WHERE com_cliente), 0) AS r48\nFROM qb GROUP BY 1 HAVING count(*) >= 3 ORDER BY qtd DESC LIMIT 15"
+        },
+        {
+          "refId": "N",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT coalesce(a.motivo, 'Sem motivo') AS motivo, count(*) FILTER (WHERE a.rating <= 2) AS neg, count(a.rating) AS aval\nFROM opa_atendimentos a\nWHERE a.rating IS NOT NULL AND ('__all' IN ($setor) OR a.setor IN ($setor))\n  AND ('__all' IN ($atendente) OR a.atendente IN ($atendente))\n  AND ('__all' IN ($motivo) OR a.motivo IN ($motivo))\n  AND ('__all' IN ($canal) OR a.canal IN ($canal))\n  AND ('__all' IN ($turno) OR ('T1' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '07:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '13:00') OR ('T2' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '13:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '19:00') OR ('T3' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '16:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '21:50')) AND $__timeFilter(a.data_encerramento)\nGROUP BY 1 HAVING count(*) FILTER (WHERE a.rating <= 2) > 0 ORDER BY neg DESC LIMIT 10"
+        },
+        {
+          "refId": "T",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH qb AS (\n  SELECT a.id, coalesce(a.motivo, 'Sem motivo') AS motivo, a.rating, a.data_abertura, a.data_encerramento, EXTRACT(EPOCH FROM (a.data_encerramento - a.data_abertura)) / 60 AS dur,\n    a.cliente_ref IS NOT NULL AS com_cliente,\n    m.id IS NOT NULL AS com_msg, m.abandonado, m.transferido, m.aguardando_cliente_seg, m.tme_seg,\n    EXTRACT(EPOCH FROM (a.data_encerramento - m.primeira_resposta_em)) / 60 AS pos_resposta,\n    EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '24 hours') AS r24, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '48 hours') AS r48, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.motivo = a.motivo AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '168 hours') AS r7d, EXISTS (SELECT 1 FROM opa_atendimentos b2 WHERE b2.cliente_ref = a.cliente_ref AND b2.id <> a.id AND b2.data_abertura > a.data_abertura AND b2.setor IS DISTINCT FROM 'Agentes Virtuais' AND b2.data_abertura <= coalesce(a.data_encerramento, a.data_abertura) + interval '2 hours') AS reaberto\n  FROM opa_atendimentos a\n  LEFT JOIN opa_atendimento_metricas m ON m.id = a.id\n  WHERE a.status = 'F' AND a.setor IS DISTINCT FROM 'Agentes Virtuais'\n  AND ('__all' IN ($setor) OR a.setor IN ($setor))\n  AND ('__all' IN ($atendente) OR a.atendente IN ($atendente))\n  AND ('__all' IN ($motivo) OR a.motivo IN ($motivo))\n  AND ('__all' IN ($canal) OR a.canal IN ($canal))\n  AND ('__all' IN ($turno) OR ('T1' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '07:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '13:00') OR ('T2' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '13:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '19:00') OR ('T3' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '16:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '21:50'))\n  AND $__timeFilter(a.data_encerramento))\nSELECT motivo, count(*) AS qtd, avg(tme_seg) / 60 AS fila,\n  avg(greatest(pos_resposta - aguardando_cliente_seg / 60, 0)) AS ativo, avg(aguardando_cliente_seg) / 60 AS cliente\nFROM qb WHERE com_msg AND pos_resposta IS NOT NULL GROUP BY 1 ORDER BY qtd DESC LIMIT 8"
+        },
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_POSTGRESQL-NOC}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT EXTRACT(HOUR FROM (a.data_abertura AT TIME ZONE 'America/Fortaleza'))::int AS h, count(*) AS abandonos\nFROM opa_atendimentos a JOIN opa_atendimento_metricas m ON m.id = a.id\nWHERE m.abandonado AND a.setor IS DISTINCT FROM 'Agentes Virtuais' AND ('__all' IN ($setor) OR a.setor IN ($setor))\n  AND ('__all' IN ($atendente) OR a.atendente IN ($atendente))\n  AND ('__all' IN ($motivo) OR a.motivo IN ($motivo))\n  AND ('__all' IN ($canal) OR a.canal IN ($canal))\n  AND ('__all' IN ($turno) OR ('T1' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '07:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '13:00') OR ('T2' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '13:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '19:00') OR ('T3' IN ($turno) AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time >= '16:00' AND (a.data_abertura AT TIME ZONE 'America/Fortaleza')::time < '21:50')) AND $__timeFilter(a.data_abertura)\nGROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "options": {
+        "renderMode": "data",
+        "editors": [
+          "styles",
+          "afterRender"
+        ],
+        "editor": {
+          "format": "auto",
+          "language": "html"
+        },
+        "content": "<div id=\"at-root\"></div>",
+        "defaultContent": "<div id=\"at-root\"></div>",
+        "contentPartials": [],
+        "externalStyles": [],
+        "helpers": "",
+        "wrap": false,
+        "styles": ".at{font-family:\"Poppins\",\"Segoe UI\",Arial,sans-serif;color:#EAF3E4;display:flex;flex-direction:column;gap:12px;padding:4px}\n.at *{box-sizing:border-box}\n.at-hdr{display:flex;align-items:center;gap:18px;padding:16px 24px;border-radius:16px;border:1px solid #2A3B2D;background:linear-gradient(100deg,#0F1A12 0%,#16241A 45%,#1F4D27 100%);position:relative;overflow:hidden}\n.at-hdr:after{content:\"\";position:absolute;inset:0;background:repeating-linear-gradient(170deg,transparent 0 22px,rgba(148,200,0,.05) 22px 23px);pointer-events:none}\n.at-hdr:before{content:\"\";position:absolute;right:-60px;top:-80px;width:360px;height:260px;background:radial-gradient(closest-side,rgba(148,200,0,.22),transparent);pointer-events:none}\n.at-hdrart{position:absolute;inset:0;width:100%;height:100%;opacity:.55;pointer-events:none}\n.at-hdr>*:not(.at-hdrart){position:relative;z-index:1}\n.at-hdr img{height:46px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}\n.at-sep{width:1px;height:42px;background:#2A3B2D}\n.at-hd{flex:1;min-width:0}\n.at-tit{font-weight:800;font-size:20px;letter-spacing:.02em;white-space:nowrap}\n.at-sub{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#A6B8A9;margin-top:2px}\n.at-sub span{color:#94C800}\n.at-sync{flex:none;display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#A6B8A9;border:1px solid #2A3B2D;background:rgba(15,26,18,.55);border-radius:20px;padding:6px 12px}\n.at-dot{width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c);display:inline-block}\n.at-clock{text-align:right;flex:none}\n.at-clock b{display:block;font-family:\"JetBrains Mono\",Consolas,monospace;font-size:30px;letter-spacing:.04em;line-height:1.1}\n.at-clock span{font-size:11px;color:#A6B8A9;text-transform:uppercase;letter-spacing:.06em}\n\n.at-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:10px 14px;border:1px solid #2A3B2D;border-radius:14px;background:linear-gradient(145deg,#111C14,#16241A)}\n.at-grp{display:flex;flex-wrap:wrap;align-items:center;gap:6px}\n.at-bl{font-size:10.5px;font-weight:700;letter-spacing:.1em;color:#A6B8A9;margin-right:4px}\n.at-f{font:inherit;font-size:11.5px;font-weight:600;color:#C9D6CB;background:#132017;border:1px solid #2A3B2D;border-radius:20px;padding:4px 12px;cursor:pointer;transition:all .15s}\n.at-f:hover{border-color:#94C800;color:#EAF3E4}\n.at-on,.at-on:hover{background:#94C800;border-color:#94C800;color:#0F1A12}\n.at-per{margin-left:auto;font-size:11px;color:#A6B8A9;font-family:\"JetBrains Mono\",Consolas,monospace}\n.at-per b{color:#EAF3E4;font-weight:600}\n\n.at-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}\n.at-kpi{position:relative;overflow:hidden;border:1px solid #2A3B2D;border-radius:14px;padding:12px 14px;min-height:118px;background:radial-gradient(120% 140% at 100% 100%,color-mix(in srgb,var(--k) 14%,transparent) 0%,transparent 55%),linear-gradient(145deg,#132017,#16241A)}\n.at-kt{font-size:10.5px;font-weight:700;letter-spacing:.08em;color:#A6B8A9;text-transform:uppercase}\n.at-kv{font-family:\"JetBrains Mono\",Consolas,monospace;font-size:30px;font-weight:700;line-height:1.25;margin-top:4px;white-space:nowrap}\n.at-kv i{font-style:normal;font-size:.55em;opacity:.75;margin:0 2px 0 1px}\n.at-ks{font-size:11px;color:#A6B8A9;margin-top:2px;line-height:1.45;position:relative;z-index:1}\n.at-ks b{color:#EAF3E4;font-weight:600}\n.at-d{font-weight:700}\n.at-dn{color:#7F927F}\n.at-wm{position:absolute;pointer-events:none;width:96px;height:96px;right:-10px;bottom:-18px;opacity:.16;filter:drop-shadow(0 0 8px var(--k))}\n\n.at-row{display:grid;gap:12px}\n.at-r1{grid-template-columns:1fr 340px}\n.at-r2{grid-template-columns:1.25fr 1fr}\n.at-r3{grid-template-columns:1fr 1fr 1fr}\n.at-box{position:relative;background:linear-gradient(145deg,#111C14,#16241A);border:1px solid #2A3B2D;border-radius:14px;padding:12px 14px;min-width:0}\n.at-bh{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:700;letter-spacing:.1em;color:#A6B8A9;margin-bottom:10px;text-transform:uppercase}\n.at-bh small{margin-left:auto;font-weight:500;letter-spacing:.04em;text-transform:none;color:#7F927F;font-size:10.5px}\n.at-bh svg{width:14px;height:14px}\n.at-vazio{color:#7F927F;font-size:12px;padding:24px 0;text-align:center}\n\n.at-svg{width:100%;height:auto;display:block}\n.at-ax{fill:#A6B8A9;font-size:11px;font-family:\"JetBrains Mono\",Consolas,monospace}\n.at-grid{stroke:#223326;stroke-width:1}\n.at-lg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:11px;color:#C9D6CB}\n.at-lg span{display:inline-flex;align-items:center;gap:6px}\n.at-lg i{width:10px;height:10px;border-radius:3px;background:var(--c);display:inline-block}\n\n.at-donut{display:flex;flex-direction:column;align-items:center;gap:10px}\n.at-donut svg{width:170px;height:170px}\n.at-dn1{font-family:\"JetBrains Mono\",Consolas,monospace;font-size:26px;font-weight:700;fill:#EAF3E4}\n.at-dn2{font-size:10px;letter-spacing:.1em;fill:#A6B8A9}\n.at-cl{width:100%;display:flex;flex-direction:column;gap:7px}\n.at-cl div{display:grid;grid-template-columns:12px 1fr auto 54px;align-items:center;gap:8px;font-size:12px}\n.at-cl i{width:10px;height:10px;border-radius:3px;background:var(--c)}\n.at-cl b{font-family:\"JetBrains Mono\",Consolas,monospace;font-weight:600}\n.at-cl em{font-style:normal;text-align:right;color:#A6B8A9;font-family:\"JetBrains Mono\",Consolas,monospace}\n\n.at table{width:100%;border-collapse:collapse;font-size:12px}\n.at th{position:sticky;top:0;background:#16241A;font-size:10px;letter-spacing:.1em;color:#A6B8A9;text-transform:uppercase;text-align:right;padding:6px 8px;font-weight:700;border-bottom:1px solid #2A3B2D;white-space:nowrap}\n.at th:first-child,.at td:first-child{text-align:left}\n.at td{padding:8px;border-bottom:1px solid #1E2C21;text-align:right;white-space:nowrap;font-family:\"JetBrains Mono\",Consolas,monospace}\n.at td:first-child{font-family:inherit;font-weight:600}\n.at tbody tr{box-shadow:inset 3px 0 0 var(--c,transparent)}\n.at tbody tr:hover{background:rgba(148,200,0,.05)}\n.at-tbar{display:flex;align-items:center;gap:8px;justify-content:flex-end}\n.at-tbar u{display:block;height:6px;border-radius:3px;background:#94C800;text-decoration:none;min-width:2px}\n.at-badge{display:inline-block;border-radius:20px;font-size:10px;font-weight:800;padding:2px 9px;background:var(--c);color:#0F1A12;font-family:\"Poppins\",\"Segoe UI\",Arial,sans-serif}\n.at-bot td:first-child{color:#5CC6F2}\n\n.at-heat{display:grid;grid-template-columns:34px repeat(24,1fr);gap:3px;font-size:10px}\n.at-heat span{font-family:\"JetBrains Mono\",Consolas,monospace;color:#A6B8A9;text-align:center;font-size:9.5px}\n.at-heat span.d{text-align:left;font-family:inherit;font-size:10.5px;font-weight:600;align-self:center}\n.at-heat b{display:block;height:22px;border-radius:4px;background:rgba(148,200,0,var(--a));border:1px solid rgba(148,200,0,.08)}\n.at-hl{display:flex;align-items:center;gap:6px;justify-content:flex-end;margin-top:8px;font-size:10.5px;color:#A6B8A9}\n.at-hl u{display:block;width:110px;height:8px;border-radius:4px;background:linear-gradient(90deg,rgba(148,200,0,.06),rgba(148,200,0,.96))}\n.at-pico{font-size:11.5px;color:#C9D6CB;margin-top:8px}\n.at-pico b{color:#94C800}\n\n.at-bars{display:flex;flex-direction:column;gap:8px}\n.at-br{display:grid;grid-template-columns:minmax(0,1fr) minmax(46px,auto);gap:2px 10px;align-items:center;font-size:12px}\n.at-br .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.at-br .n small{color:#7F927F;margin-left:6px;font-size:10.5px}\n.at-br .v{text-align:right;font-family:\"JetBrains Mono\",Consolas,monospace;font-weight:600}\n.at-br .t{grid-column:1 / span 2;height:6px;border-radius:3px;background:#1B2A1F;overflow:hidden}\n.at-br .t u{display:block;height:100%;border-radius:3px;background:var(--c);text-decoration:none}\n\n.at-op{display:flex;flex-direction:column;gap:6px}\n.at-oi{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:7px 10px;border-radius:10px;background:#132017;box-shadow:inset 3px 0 0 var(--c)}\n.at-oi .p{font-family:\"JetBrains Mono\",Consolas,monospace;font-size:12px;font-weight:600}\n.at-oi .m{grid-column:1;font-size:11px;color:#A6B8A9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.at-oi .at-badge{grid-row:1 / span 2;grid-column:2}\n.at-foot{font-size:10.5px;color:#7F927F;letter-spacing:.02em;padding:0 4px 4px;line-height:1.6}\n.at-foot b{color:#A6B8A9;font-weight:600}\n\n@media (max-width:1150px){.at-kpis{grid-template-columns:repeat(3,1fr)}.at-r2{grid-template-columns:1fr}}\n@media (max-width:900px){.at-r1,.at-r3{grid-template-columns:1fr}}\n\n/* ---------- v3: abas, seletores, gráfico combinado, turnos ---------- */\n.at-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px}\n.at-tab{font:inherit;font-size:12px;font-weight:700;letter-spacing:.04em;color:#A6B8A9;background:transparent;border:1px solid #2A3B2D;border-radius:10px;padding:7px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:all .15s}\n.at-tab svg{width:14px;height:14px}\n.at-tab:hover{color:#EAF3E4;border-color:#94C800}\n.at-tab.at-on{background:linear-gradient(145deg,#1F4D27,#16241A);color:#EAF3E4;border-color:#94C800;box-shadow:inset 0 -2px 0 #94C800}\n.at-sel{font:inherit;font-size:11.5px;height:27px;line-height:17px;min-height:27px;margin:0;font-weight:600;color:#EAF3E4;background:#132017;border:1px solid #2A3B2D;border-radius:20px;padding:4px 26px 4px 12px;cursor:pointer;max-width:210px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#94C800 50%),linear-gradient(135deg,#94C800 50%,transparent 50%);background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px;background-repeat:no-repeat}\n.at-sel:hover{border-color:#94C800}\n.at-sel.at-ativo{border-color:#94C800;box-shadow:0 0 0 1px #94C800 inset}\n.at-sel option{background:#132017;color:#EAF3E4}\n.at-limpar{font:inherit;font-size:11px;color:#F0B05A;background:none;border:0;cursor:pointer;text-decoration:underline;padding:0 4px}\n.at-r11{grid-template-columns:1fr 1fr}\n.at-r21{grid-template-columns:2fr 1fr}\n.at-r12{grid-template-columns:1fr 2fr}\n.at-full{grid-template-columns:1fr}\n.at-band{font-size:10px;font-weight:700;letter-spacing:.08em}\n.at-lbl{font-family:\"JetBrains Mono\",Consolas,monospace;font-size:13px;font-weight:700}\n.at-strip{display:grid;gap:2px;margin-top:6px;font-family:\"JetBrains Mono\",Consolas,monospace;font-size:10.5px}\n.at-strip span{text-align:center;padding:3px 0;border-radius:4px;color:#C9D6CB}\n.at-strip span.h{color:#7F927F;text-align:left;font-family:\"Poppins\",\"Segoe UI\",Arial,sans-serif;font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding-left:2px;white-space:nowrap}\n.at-turnos{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}\n.at-turno{border:1px solid #2A3B2D;border-radius:12px;padding:12px;background:#132017;box-shadow:inset 0 3px 0 var(--c)}\n.at-turno h4{margin:0 0 2px;font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--c)}\n.at-turno .hh{font-size:10.5px;color:#7F927F;font-family:\"JetBrains Mono\",Consolas,monospace}\n.at-turno .big{font-family:\"JetBrains Mono\",Consolas,monospace;font-size:26px;font-weight:700;margin:6px 0 2px}\n.at-turno dl{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:8px 0 0;font-size:11.5px}\n.at-turno dt{color:#A6B8A9}\n.at-turno dd{margin:0;text-align:right;font-family:\"JetBrains Mono\",Consolas,monospace;font-weight:600}\n.at-alerta{color:#F0B05A}\n.at-aviso{display:flex;gap:10px;align-items:flex-start;font-size:11.5px;color:#C9D6CB;border:1px dashed #3A4F3D;border-radius:10px;padding:10px 12px;background:rgba(240,176,90,.05)}\n.at-aviso b{color:#F0B05A}\n.at-mini{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}\n.at-cmp{font-size:10.5px;color:#A6B8A9;margin-top:2px}\n.at-link{cursor:pointer;text-decoration:underline dotted #5F7A63;text-underline-offset:3px}\n.at-link:hover{color:#94C800}\n.at tr.at-media td{color:#A6B8A9;font-style:italic;border-top:1px solid #2A3B2D}\n.at-tg{display:inline-flex;gap:4px;margin-left:auto}\n@media (max-width:1150px){.at-turnos{grid-template-columns:repeat(2,1fr)}.at-r11,.at-r21,.at-r12{grid-template-columns:1fr}}\n.at-aviso svg{width:18px;height:18px;flex:none;margin-top:1px}\n",
+        "afterRender": "(function atApp(context){\n  var PAGE = {\"uid\": \"noc-atend-qualidade\", \"titulo\": \"QUALIDADE E GARGALOS\", \"sub\": \"Suporte · reincidência, demora, abandono e <span>onde o tempo vai</span>\", \"filtros\": [\"setor\", \"atendente\", \"turno\", \"motivo\", \"canal\"], \"padrao\": {\"setor\": \"Suporte\"}};\n  /* =================== núcleo comum dos painéis de atendimento =================== */\n  var el = context.element; var root = el.querySelector('#at-root');\n  if (!root) { el.innerHTML = '<div id=\"at-root\"></div>'; root = el.querySelector('#at-root'); }\n  var W = window; if (W.__at && W.__at.timers) W.__at.timers.forEach(clearInterval);\n  var st = W.__at = W.__at || {}; st.timers = []; st.ui = st.ui || {};\n  var G = context.grafana || {}, LS = G.locationService;\n  var LOGO = '';\n  var BOT = 'Agentes Virtuais';\n  var COR = {lima:'#94C800', verde:'#A9DB1E', azul:'#18A8E4', azul2:'#5CC6F2', alerta:'#F0B05A', erro:'#FF8A7A', cinza:'#6F8574', ouro:'#E9C46A', txt:'#EAF3E4', txt2:'#A6B8A9'};\n  var TURNO = {T1: {nome: '1º turno', h: '07h–13h', cor: '#A9DB1E', ini: 7, fim: 13}, T2: {nome: '2º turno', h: '13h–19h', cor: '#18A8E4', ini: 13, fim: 19},\n               T3: {nome: '3º turno', h: '16h–21h50', cor: '#7EB8DA', ini: 16, fim: 21.833}, Fora: {nome: 'Fora dos turnos', h: '21h50–07h', cor: '#6F8574'},\n               Integral: {nome: 'Integral', h: 'escala integral', cor: '#C7D96E'}};\n  var CANAL = {'Whatsapp':'#94C800', 'Web Chat':'#18A8E4', 'Instagram':'#F0B05A', 'Messenger':'#5CC6F2', 'Telegram':'#7EB8DA', 'Telefonia':'#C7D96E'};\n  var corCanal = function (c) { return CANAL[c] || COR.cinza; };\n\n  /* ---------- dados ---------- */\n  var series = (context.panelData && context.panelData.series) || [];\n  var vals = function (f) { var v = f.values; if (!v) return []; if (Array.isArray(v)) return v; if (v.toArray) return v.toArray(); var o = []; for (var i = 0; i < v.length; i++) o.push(v.get ? v.get(i) : v[i]); return o; };\n  var frame = function (ref) {\n    var fr = null; for (var i = 0; i < series.length; i++) if (series[i].refId === ref) { fr = series[i]; break; }\n    if (!fr) return [];\n    var cols = fr.fields.map(function (f) { return {n: f.name, v: vals(f)}; });\n    var n = cols.length ? cols[0].v.length : 0, rows = [];\n    for (var r = 0; r < n; r++) { var o = {}; cols.forEach(function (c) { o[c.n] = c.v[r]; }); rows.push(o); }\n    return rows;\n  };\n  st.refs = series.map(function (s) { return s.refId; }); st.erros = ((context.panelData && context.panelData.errors) || []).map(function (e) { return (e.refId || '') + ': ' + (e.message || ''); });\n  var erroQuery = (context.panelData && context.panelData.errors && context.panelData.errors[0]) || (context.panelData && context.panelData.error) || null;\n\n  /* ---------- formatação ---------- */\n  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>\"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]; }); };\n  var num = function (v) { return (v == null || v === '' || isNaN(+v)) ? null : +v; };\n  var fmtN = function (v, d) { v = num(v); return v == null ? '—' : v.toLocaleString('pt-BR', {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}); };\n  var fmtP = function (v, d) { v = num(v); d = d == null ? 1 : d; return v == null ? '—' : v.toLocaleString('pt-BR', {minimumFractionDigits: d, maximumFractionDigits: d}) + '%'; };\n  var pct = function (a, b) { a = num(a); b = num(b); return (a == null || !b) ? null : 100 * a / b; };\n  var dois = function (n) { return (n < 10 ? '0' : '') + n; };\n  var hm = function (min) { min = num(min); if (min == null) return null; var t = Math.round(min);\n    if (t >= 2880) return [Math.floor(t / 1440), 'd', dois(Math.floor((t % 1440) / 60)), 'h'];\n    return [Math.floor(t / 60), 'h', dois(t % 60), 'm']; };\n  var fmtH = function (min) { var p = hm(min); return p ? p[0] + p[1] + ' ' + p[2] + p[3] : '—'; };\n  var fmtHh = function (min) { var p = hm(min); return p ? p[0] + '<i>' + p[1] + '</i>' + p[2] + '<i>' + p[3] + '</i>' : '—'; };\n  // tempos curtos (TME/TMR): \"45s\", \"12m\", \"1h 05m\"\n  var fmtCurto = function (min) { min = num(min); if (min == null) return '—'; if (min < 1) return Math.round(min * 60) + 's'; if (min < 60) return Math.round(min) + 'm'; return fmtH(min); };\n  var fmtCurtoH = function (min) { min = num(min); if (min == null) return '—'; if (min < 1) return Math.round(min * 60) + '<i>s</i>'; if (min < 60) return Math.round(min) + '<i>m</i>'; return fmtHh(min); };\n  var dmy = function (d) { return dois(d.getDate()) + '/' + dois(d.getMonth() + 1); };\n\n  /* ---------- ícones (mesmo traço dos painéis do NOC) ---------- */\n  var IC = {\n    chat: '<path d=\"M4 4.5h16v11.5H10l-5 4v-4H4z\"/><line x1=\"8\" y1=\"9\" x2=\"16\" y2=\"9\"/><line x1=\"8\" y1=\"12.5\" x2=\"13\" y2=\"12.5\"/>',\n    bot: '<rect x=\"4.5\" y=\"8\" width=\"15\" height=\"11.5\" rx=\"3\"/><line x1=\"12\" y1=\"4.5\" x2=\"12\" y2=\"8\"/><circle cx=\"12\" cy=\"3.6\" r=\"1.1\"/><circle cx=\"9.3\" cy=\"13.3\" r=\"1.3\"/><circle cx=\"14.7\" cy=\"13.3\" r=\"1.3\"/>',\n    tma: '<circle cx=\"12\" cy=\"13.5\" r=\"8\"/><line x1=\"12\" y1=\"13.5\" x2=\"12\" y2=\"9\"/><line x1=\"12\" y1=\"13.5\" x2=\"15\" y2=\"15.5\"/><line x1=\"9.5\" y1=\"2.5\" x2=\"14.5\" y2=\"2.5\"/><line x1=\"19\" y1=\"6\" x2=\"20.5\" y2=\"4.5\"/>',\n    tme: '<line x1=\"5\" y1=\"2.5\" x2=\"19\" y2=\"2.5\"/><line x1=\"5\" y1=\"21.5\" x2=\"19\" y2=\"21.5\"/><path d=\"M7 2.5c0 5 10 5.5 10 9.5s-10 4.5-10 9.5M17 2.5c0 5-10 5.5-10 9.5s10 4.5 10 9.5\"/>',\n    star: '<polygon points=\"12,2.8 14.8,8.9 21.3,9.6 16.4,14 17.8,20.5 12,17.2 6.2,20.5 7.6,14 2.7,9.6 9.2,8.9\"/>',\n    fila: '<path d=\"M3 13.5l3-8.5h12l3 8.5V20H3z\"/><path d=\"M3 13.5h5.2l1.6 2.6h4.4l1.6-2.6H21\"/>',\n    dia: '<rect x=\"3\" y=\"12\" width=\"3.5\" height=\"9\"/><rect x=\"8.5\" y=\"7\" width=\"3.5\" height=\"14\"/><rect x=\"14\" y=\"10\" width=\"3.5\" height=\"11\"/><rect x=\"19.5\" y=\"4\" width=\"3\" height=\"17\"/>',\n    canal: '<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 3.5V12l6 6\"/>',\n    setor: '<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><line x1=\"3\" y1=\"9\" x2=\"21\" y2=\"9\"/><line x1=\"9\" y1=\"9\" x2=\"9\" y2=\"20\"/>',\n    heat: '<rect x=\"3\" y=\"3\" width=\"5\" height=\"5\"/><rect x=\"10\" y=\"3\" width=\"5\" height=\"5\"/><rect x=\"17\" y=\"3\" width=\"4\" height=\"5\"/><rect x=\"3\" y=\"10\" width=\"5\" height=\"5\"/><rect x=\"10\" y=\"10\" width=\"5\" height=\"5\"/><rect x=\"3\" y=\"17\" width=\"5\" height=\"4\"/>',\n    equipe: '<circle cx=\"9\" cy=\"8\" r=\"3.5\"/><path d=\"M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5\"/><circle cx=\"17\" cy=\"9\" r=\"2.6\"/><path d=\"M16.5 14.3c2.6.2 4.4 1.9 5 4.7\"/>',\n    motivo: '<path d=\"M4 4h12l4 4v12H4z\"/><line x1=\"8\" y1=\"10\" x2=\"16\" y2=\"10\"/><line x1=\"8\" y1=\"14\" x2=\"16\" y2=\"14\"/><line x1=\"8\" y1=\"18\" x2=\"12\" y2=\"18\"/>',\n    pico: '<polyline points=\"2,19 7,13 11,16 16,6 22,11\"/><circle cx=\"16\" cy=\"6\" r=\"1.6\"/>',\n    os: '<path d=\"M14.5 6.5l3-3 3 3-3 3\"/><path d=\"M17.5 6.5L8 16\"/><path d=\"M5 21l-2-2 4-1 1 4z\"/><path d=\"M3.5 3.5h7v7\"/>',\n    casa: '<path d=\"M3 11l9-7 9 7\"/><path d=\"M5 10v10h14V10\"/><path d=\"M9.5 20v-5.5h5V20\"/>',\n    volta: '<path d=\"M4 12a8 8 0 1 0 2.4-5.7\"/><polyline points=\"3,3 4,8 9,7\"/>',\n    pessoa: '<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21c.8-4.5 4-7 8-7s7.2 2.5 8 7\"/>',\n    alvo: '<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><circle cx=\"12\" cy=\"12\" r=\"4.5\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/>',\n    alerta: '<path d=\"M12 3l9.5 17h-19z\"/><line x1=\"12\" y1=\"10\" x2=\"12\" y2=\"14\"/><line x1=\"12\" y1=\"17\" x2=\"12.01\" y2=\"17\"/>',\n    seta: '<polyline points=\"5,12 12,5 19,12\"/><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"20\"/>',\n    turno: '<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7v5l3.5 2\"/><path d=\"M3.5 12h2M18.5 12h2\"/>',\n    lupa: '<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><line x1=\"15.5\" y1=\"15.5\" x2=\"21\" y2=\"21\"/>'\n  };\n  var svgIc = function (k, cor, cls) { return '<svg class=\"' + (cls || '') + '\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"' + (cor || COR.lima) + '\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\">' + (IC[k] || '') + '</svg>'; };\n  var HDR = '<svg class=\"at-hdrart\" viewBox=\"0 0 800 120\" preserveAspectRatio=\"none\"><defs><linearGradient id=\"atG\" x1=\"0\" x2=\"1\"><stop offset=\"0\" stop-color=\"#94C800\" stop-opacity=\"0\"/><stop offset=\".55\" stop-color=\"#94C800\" stop-opacity=\".55\"/><stop offset=\"1\" stop-color=\"#18A8E4\" stop-opacity=\".15\"/></linearGradient></defs>' +\n    [0,1,2,3,4,5,6,7,8,9].map(function (i) { return '<path d=\"M0 ' + (96 - i * 3) + ' C 220 ' + (120 - i * 9) + ', 420 ' + (10 + i * 7) + ', 800 ' + (30 + i * 5) + '\" stroke=\"url(#atG)\" stroke-width=\"' + (i % 3 === 0 ? 1.6 : 0.8) + '\" fill=\"none\"/>'; }).join('') + '</svg>';\n\n  /* ---------- blocos ---------- */\n  var kpi = function (ic, titulo, valor, cor, sub) {\n    return '<div class=\"at-kpi\" style=\"--k:' + cor + '\">' + svgIc(ic, cor, 'at-wm') + '<div class=\"at-kt\">' + titulo + '</div>' +\n      '<div class=\"at-kv\" style=\"color:' + cor + '\">' + valor + '</div><div class=\"at-ks\">' + sub + '</div></div>';\n  };\n  var box = function (ic, titulo, extra, corpo, cls) {\n    return '<div class=\"at-box ' + (cls || '') + '\"><div class=\"at-bh\">' + svgIc(ic, '#A6B8A9') + titulo + (extra ? '<small>' + extra + '</small>' : '') + '</div>' + corpo + '</div>';\n  };\n  var vazio = function (t) { return '<div class=\"at-vazio\">' + (t || 'Sem dados no período selecionado') + '</div>'; };\n  var aviso = function (t) { return '<div class=\"at-aviso\">' + svgIc('alerta', COR.alerta) + '<div>' + t + '</div></div>'; };\n  var badge = function (txt, cor) { return '<span class=\"at-badge\" style=\"--c:' + cor + '\">' + txt + '</span>'; };\n  // variação: modo 'bom-subir' | 'bom-descer' | 'neutro'; pp = pontos percentuais\n  var comparavel = true;\n  var delta = function (cur, prev, modo, pp) {\n    if (!comparavel) return '<span class=\"at-dn\">sem histórico do período anterior</span>';\n    cur = num(cur); prev = num(prev);\n    if (cur == null || prev == null || (!pp && prev === 0)) return '<span class=\"at-dn\">sem base no período anterior</span>';\n    var d = pp ? cur - prev : (cur - prev) / prev * 100;\n    if (Math.abs(d) < 0.05) return '<span class=\"at-dn\">igual ao período anterior</span>';\n    var up = d > 0, cor = modo === 'neutro' ? COR.azul2 : ((modo === 'bom-descer' ? !up : up) ? COR.lima : COR.erro);\n    return '<span class=\"at-d\" style=\"color:' + cor + '\">' + (up ? '▲' : '▼') + ' ' + Math.abs(d).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + (pp ? ' p.p.' : '%') + '</span> <span class=\"at-dn\">vs anterior</span>';\n  };\n  // comparação com a média do setor (para o painel individual)\n  var vsMedia = function (v, media, modo, fmt) {\n    v = num(v); media = num(media); if (v == null || media == null) return '<span class=\"at-dn\">setor: ' + (media == null ? '—' : fmt(media)) + '</span>';\n    var bom = modo === 'bom-descer' ? v <= media : v >= media;\n    return '<span class=\"at-d\" style=\"color:' + (bom ? COR.lima : COR.erro) + '\">' + (bom ? '●' : '●') + '</span> <span class=\"at-dn\">setor: ' + fmt(media) + '</span>';\n  };\n\n  /* ---------- gráfico combinado: barras (eixo esquerdo) + linhas (eixo direito) ---------- */\n  var nice = function (mx, partes) { partes = partes || 4; if (!(mx > 0)) return {top: 1, passo: 1};\n    var p = Math.pow(10, Math.floor(Math.log10(mx / partes))), s = [1, 2, 2.5, 5, 10].map(function (m) { return m * p; }).filter(function (x) { return mx / x <= partes + 0.5; })[0] || p * 10;\n    return {top: Math.ceil(mx / s) * s, passo: s}; };\n  var combo = function (o) {\n    var n = o.cats.length; if (!n) return vazio();\n    var Wd = 1000, H = o.altura || 280, L = 48, R = o.r != null ? o.r : (o.lines && o.lines.length ? 52 : 12), T = o.bands ? 30 : 16, B = 28;\n    var bars = o.bars || [], lines = o.lines || [];\n    var somas = o.cats.map(function (c, i) { return bars.reduce(function (s, b) { return o.stack ? s + (num(b.values[i]) || 0) : Math.max(s, num(b.values[i]) || 0); }, 0); });\n    var e1 = nice(Math.max.apply(null, somas.concat([0])));\n    var lmax = Math.max.apply(null, lines.reduce(function (a, l) { return a.concat(l.values.map(function (v) { return num(v) || 0; })); }, [0]));\n    var e2 = o.y2Max ? {top: o.y2Max, passo: o.y2Max / 4} : nice(lmax);\n    var bw = (Wd - L - R) / n, sy = function (v) { return T + (H - T - B) * (1 - v / e1.top); }, sy2 = function (v) { return T + (H - T - B) * (1 - v / e2.top); };\n    var cx = function (i) { return L + (i + 0.5) * bw; }, g = '';\n    (o.bands || []).forEach(function (b, k) {\n      var x0 = L + b.de * bw, x1 = L + b.ate * bw, y = 4 + (k % 2) * 0;\n      g += '<rect x=\"' + x0.toFixed(1) + '\" y=\"' + T + '\" width=\"' + (x1 - x0).toFixed(1) + '\" height=\"' + (H - T - B) + '\" fill=\"' + b.cor + '\" opacity=\".05\"/>' +\n        '<rect x=\"' + (x0 + 1).toFixed(1) + '\" y=\"' + (b.linha ? 15 : 3) + '\" width=\"' + (x1 - x0 - 2).toFixed(1) + '\" height=\"10\" rx=\"3\" fill=\"' + b.cor + '\" opacity=\".85\"/>' +\n        '<text class=\"at-band\" x=\"' + ((x0 + x1) / 2).toFixed(1) + '\" y=\"' + (b.linha ? 23.5 : 11.5) + '\" text-anchor=\"middle\" fill=\"#0F1A12\">' + esc(b.label) + '</text>';\n    });\n    for (var v = 0; v <= e1.top + 1e-9; v += e1.passo) g += '<line class=\"at-grid\" x1=\"' + L + '\" x2=\"' + (Wd - R) + '\" y1=\"' + sy(v).toFixed(1) + '\" y2=\"' + sy(v).toFixed(1) + '\"/><text class=\"at-ax\" x=\"' + (L - 8) + '\" y=\"' + (sy(v) + 4).toFixed(1) + '\" text-anchor=\"end\">' + (o.yFmt ? o.yFmt(v) : Math.round(v).toLocaleString('pt-BR')) + '</text>';\n    if (lines.length) for (var v2 = 0; v2 <= e2.top + 1e-9; v2 += e2.passo) g += '<text class=\"at-ax\" x=\"' + (Wd - R + 8) + '\" y=\"' + (sy2(v2) + 4).toFixed(1) + '\" style=\"fill:' + (lines[0].cor) + '\">' + (o.y2Fmt ? o.y2Fmt(v2) : Math.round(v2)) + '</text>';\n    var cada = Math.ceil(n / (o.maxLabels || 24));\n    o.cats.forEach(function (c, i) {\n      var w = Math.max(bw * (bars.length > 1 && !o.stack ? 0.8 / bars.length : 0.66), 1.5), base = 0, tip = o.tip ? o.tip(i) : c;\n      bars.forEach(function (b, k) {\n        var val = num(b.values[i]) || 0, x = o.stack || bars.length === 1 ? cx(i) - w / 2 : cx(i) - (w * bars.length) / 2 + k * w;\n        var y1 = o.stack ? sy(base + val) : sy(val), y0 = o.stack ? sy(base) : sy(0);\n        if (val > 0) g += '<rect x=\"' + x.toFixed(1) + '\" y=\"' + y1.toFixed(1) + '\" width=\"' + w.toFixed(1) + '\" height=\"' + Math.max(y0 - y1, 0.5).toFixed(1) + '\" fill=\"' + b.cor + '\" rx=\"3\"' + (b.op ? ' opacity=\"' + b.op + '\"' : '') + '><title>' + esc(tip) + '</title></rect>';\n        if (o.stack) base += val;\n      });\n      if (o.barLabels && somas[i] > 0) g += '<text class=\"at-ax\" x=\"' + cx(i).toFixed(1) + '\" y=\"' + (sy(somas[i]) - 5).toFixed(1) + '\" text-anchor=\"middle\" style=\"fill:#C9D6CB\">' + o.barLabels(i) + '</text>';\n      if (i % cada === 0) g += '<text class=\"at-ax\" x=\"' + cx(i).toFixed(1) + '\" y=\"' + (H - 8) + '\" text-anchor=\"middle\">' + esc(c) + '</text>';\n      g += '<rect x=\"' + (L + i * bw).toFixed(1) + '\" y=\"' + T + '\" width=\"' + bw.toFixed(1) + '\" height=\"' + (H - T - B) + '\" fill=\"transparent\"><title>' + esc(tip) + '</title></rect>';\n    });\n    lines.forEach(function (l) {\n      var seg = [], segs = [];\n      l.values.forEach(function (v, i) { v = num(v); if (v == null) { if (seg.length) segs.push(seg); seg = []; } else seg.push([cx(i), sy2(v), v, i]); });\n      if (seg.length) segs.push(seg);\n      segs.forEach(function (s) { g += '<polyline points=\"' + s.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '\" fill=\"none\" stroke=\"' + l.cor + '\" stroke-width=\"' + (l.dash ? 2 : 3) + '\"' + (l.dash ? ' stroke-dasharray=\"6 5\"' : '') + ' stroke-linejoin=\"round\" stroke-linecap=\"round\"/>'; });\n      if (!l.dash) segs.forEach(function (s) { s.forEach(function (p) {\n        g += '<circle cx=\"' + p[0].toFixed(1) + '\" cy=\"' + p[1].toFixed(1) + '\" r=\"4.5\" fill=\"' + l.cor + '\" stroke=\"#16241A\" stroke-width=\"2\"><title>' + esc((o.tip ? o.tip(p[3]) : '') ) + '</title></circle>';\n        if (l.rotulo !== false && (!l.rotuloSe || l.rotuloSe(p[3]))) g += '<text class=\"at-lbl\" x=\"' + p[0].toFixed(1) + '\" y=\"' + (p[1] - 10).toFixed(1) + '\" text-anchor=\"middle\" fill=\"' + l.cor + '\">' + (l.fmt ? l.fmt(p[2]) : p[2]) + '</text>';\n      }); });\n    });\n    var leg = bars.map(function (b) { return '<span style=\"--c:' + b.cor + '\"><i></i>' + esc(b.nome) + '</span>'; }).concat(lines.map(function (l) { return '<span style=\"--c:' + l.cor + '\"><i style=\"height:3px;border-radius:2px\"></i>' + esc(l.nome) + '</span>'; })).join('');\n    return '<svg class=\"at-svg\" viewBox=\"0 0 ' + Wd + ' ' + H + '\">' + g + '</svg>' + (o.semLegenda ? '' : '<div class=\"at-lg\">' + leg + '</div>');\n  };\n\n  /* ---------- lista de barras, tabela, mapa de calor ---------- */\n  var lista = function (rows, nome, valor, cor, extra, fmtV) {\n    if (!rows.length) return vazio();\n    var mx = Math.max.apply(null, rows.map(function (r) { return num(r[valor]) || 0; }));\n    return '<div class=\"at-bars\">' + rows.map(function (r) { var c = typeof cor === 'function' ? cor(r) : cor;\n      return '<div class=\"at-br\" style=\"--c:' + c + '\"><span class=\"n\">' + esc(r[nome]) + (extra ? extra(r) : '') + '</span><span class=\"v\">' + (fmtV ? fmtV(r) : fmtN(r[valor])) + '</span><span class=\"t\"><u style=\"width:' + (100 * (num(r[valor]) || 0) / (mx || 1)).toFixed(1) + '%\"></u></span></div>'; }).join('') + '</div>';\n  };\n  // cols: [{t:'Título', f: function(row) -> html, l: true (alinhar à esquerda)}]\n  var tabela = function (cols, rows, opt) {\n    opt = opt || {};\n    if (!rows.length) return vazio(opt.vazio);\n    var th = cols.map(function (c) { return '<th' + (c.l ? ' style=\"text-align:left\"' : '') + '>' + c.t + '</th>'; }).join('');\n    var tr = rows.map(function (r) { return '<tr' + (opt.cls ? ' class=\"' + opt.cls(r) + '\"' : '') + ' style=\"--c:' + (opt.cor ? opt.cor(r) : COR.lima) + '\">' + cols.map(function (c) { return '<td' + (c.l ? ' style=\"text-align:left\"' : '') + '>' + c.f(r) + '</td>'; }).join('') + '</tr>'; }).join('');\n    return '<table><thead><tr>' + th + '</tr></thead><tbody>' + tr + (opt.rodape || '') + '</tbody></table>';\n  };\n  var calorCor = function (v, mx) { return 'rgba(148,200,0,' + (0.06 + 0.9 * (v || 0) / (mx || 1)).toFixed(3) + ')'; };\n\n  /* ---------- filtros (variáveis do dashboard pela URL) ---------- */\n  var q = (LS && LS.getSearchObject) ? LS.getSearchObject() : {};\n  var raw = (G.timeRange && G.timeRange.raw) || {};\n  var rFrom = String(q.from || raw.from || ''), rTo = String(q.to || raw.to || '');\n  var PER = [['Hoje', 'now/d', 'now'], ['7 dias', 'now-7d', 'now'], ['30 dias', 'now-30d', 'now'], ['Este mês', 'now/M', 'now'], ['Mês anterior', 'now-1M/M', 'now-1M/M']];\n  var valorVar = function (nome) { var v = q['var-' + nome]; if (Array.isArray(v)) v = v[0]; if (v == null || v === '') v = (PAGE.padrao || {})[nome]; if (!v || v === 'All' || v === '$__all') v = '$__all'; return String(v); };\n  var listas = {}; frame('F').forEach(function (r) { (listas[r.k] = listas[r.k] || []).push(r.v); });\n  listas.turno = ['T1', 'T2', 'T3']; listas.status = ['F', 'EA', 'AG'];\n  var ROT = {setor: 'Setor', atendente: 'Atendente', turno: 'Turno', motivo: 'Motivo', canal: 'Canal', status: 'Status'};\n  var rotVal = function (nome, v) { if (nome === 'turno') return TURNO[v] ? TURNO[v].nome + ' (' + TURNO[v].h + ')' : v; if (nome === 'status') return {F: 'Finalizado', EA: 'Em atendimento', AG: 'Na fila'}[v] || v; return v; };\n  var seletor = function (nome) {\n    var atual = valorVar(nome), ops = (listas[nome] || []).slice();\n    if (atual !== '$__all' && ops.indexOf(atual) < 0) ops.unshift(atual);\n    return '<select class=\"at-sel' + (atual !== '$__all' ? ' at-ativo' : '') + '\" data-var=\"' + nome + '\" title=\"' + ROT[nome] + '\">' +\n      '<option value=\"$__all\">' + ROT[nome] + ': todos</option>' + ops.map(function (v) { return '<option value=\"' + esc(v) + '\"' + (v === atual ? ' selected' : '') + '>' + esc(rotVal(nome, v)) + '</option>'; }).join('') + '</select>';\n  };\n  var barraFiltros = function (extraDir) {\n    var fs = PAGE.filtros || [];\n    var algum = fs.some(function (f) { return valorVar(f) !== '$__all' && valorVar(f) !== (PAGE.padrao || {})[f]; });\n    return '<div class=\"at-bar\"><div class=\"at-grp\"><span class=\"at-bl\">PERÍODO</span>' + PER.map(function (p) { return '<button class=\"at-f' + (rFrom === p[1] && rTo === p[2] ? ' at-on' : '') + '\" data-from=\"' + p[1] + '\" data-to=\"' + p[2] + '\">' + p[0] + '</button>'; }).join('') + '</div>' +\n      (fs.length ? '<div class=\"at-grp\"><span class=\"at-bl\">FILTROS</span>' + fs.map(seletor).join('') + (algum ? '<button class=\"at-limpar\" data-limpar=\"1\">limpar</button>' : '') + '</div>' : '') +\n      '<div class=\"at-per\">' + (extraDir || '') + '</div></div>';\n  };\n\n  /* ---------- período exibido ---------- */\n  var tf = G.timeRange && G.timeRange.from ? new Date(G.timeRange.from.valueOf()) : null;\n  var tt = G.timeRange && G.timeRange.to ? new Date(G.timeRange.to.valueOf()) : null;\n  var periodoTxt = function (desde) {\n    if (!tf || !tt) return '';\n    var pf = new Date(tf.getTime() - (tt - tf)); desde = num(desde);\n    comparavel = desde != null && desde <= pf.getTime() + 864e5;\n    return '<b>' + dmy(tf) + ' → ' + dmy(tt) + '</b> · ' + (comparavel ? 'comparado com ' + dmy(pf) + ' → ' + dmy(tf) : 'sem comparação: histórico desde ' + (desde ? dmy(new Date(desde)) : '—'));\n  };\n\n  /* ---------- cabeçalho com abas ---------- */\n  var ABAS = [['noc-atendimento-opa', 'Visão geral', 'casa'], ['noc-atend-turnos', 'Turnos e demanda', 'turno'], ['noc-atend-resolutividade', 'Resolutividade', 'os'],\n              ['noc-atend-individual', 'Desempenho individual', 'pessoa'], ['noc-atend-qualidade', 'Qualidade e gargalos', 'lupa']];\n  var cabecalho = function (syncMin) {\n    syncMin = num(syncMin);\n    var cor = syncMin == null ? COR.erro : syncMin <= 10 ? COR.lima : syncMin <= 30 ? COR.alerta : COR.erro;\n    var txt = syncMin == null ? 'Sem sincronização' : 'Sincronizado há ' + (syncMin < 1 ? 'menos de 1 min' : Math.round(syncMin) + ' min');\n    var agora = new Date();\n    return '<div class=\"at-hdr\">' + HDR + '<img src=\"' + LOGO + '\" alt=\"Conecta Fibra\" onerror=\"this.style.display=\\'none\\'\"><div class=\"at-sep\"></div>' +\n      '<div class=\"at-hd\"><div class=\"at-tit\">' + PAGE.titulo + '</div><div class=\"at-sub\">' + PAGE.sub + '</div></div>' +\n      '<div class=\"at-sync\"><i class=\"at-dot\" style=\"--c:' + cor + '\"></i>' + txt + '</div>' +\n      '<div class=\"at-clock\"><b id=\"at-hora\">' + agora.toLocaleTimeString('pt-BR') + '</b><span>' + agora.toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'}) + '</span></div></div>' +\n      '<div class=\"at-tabs\">' + ABAS.map(function (a) { return '<button class=\"at-tab' + (a[0] === PAGE.uid ? ' at-on' : '') + '\" data-aba=\"' + a[0] + '\">' + svgIc(a[2], a[0] === PAGE.uid ? COR.lima : '#A6B8A9') + a[1] + '</button>'; }).join('') + '</div>';\n  };\n\n  /* ---------- montagem e interações ---------- */\n  var montar = function (html) {\n    root.innerHTML = '<div class=\"at\">' + html + '</div>';\n    var ir = function (params) { if (LS) LS.partial(params, true); };\n    root.querySelectorAll('[data-from]').forEach(function (b) { b.onclick = function () { ir({from: b.getAttribute('data-from'), to: b.getAttribute('data-to')}); }; });\n    root.querySelectorAll('[data-setor]').forEach(function (b) { b.onclick = function () { ir({'var-setor': b.getAttribute('data-setor')}); }; });\n    root.querySelectorAll('select[data-var]').forEach(function (s) { s.onchange = function () { var o = {}; o['var-' + s.getAttribute('data-var')] = s.value; ir(o); }; });\n    root.querySelectorAll('[data-pessoa]').forEach(function (b) { b.onclick = function () { ir({'var-atendente': b.getAttribute('data-pessoa')}); }; });\n    var lp = root.querySelector('[data-limpar]'); if (lp) lp.onclick = function () { var o = {}; (PAGE.filtros || []).forEach(function (f) { o['var-' + f] = (PAGE.padrao || {})[f] || '$__all'; }); ir(o); };\n    root.querySelectorAll('[data-aba]').forEach(function (b) { b.onclick = function () {\n      var alvo = b.getAttribute('data-aba'); if (alvo === PAGE.uid) return;\n      var p = new URLSearchParams(); if (q.from) p.set('from', q.from); if (q.to) p.set('to', q.to);\n      // filtros de atendente/turno/motivo/canal/status seguem entre as abas; o setor só entre as abas do suporte\n      ['atendente', 'turno', 'motivo', 'canal', 'status'].concat(alvo === 'noc-atendimento-opa' || PAGE.uid === 'noc-atendimento-opa' ? [] : ['setor']).forEach(function (f) {\n        var v = q['var-' + f]; if (Array.isArray(v)) v = v[0]; if (v) p.set('var-' + f, v); });\n      var url = '/d/' + alvo + (p.toString() ? '?' + p.toString() : '');\n      if (LS && LS.push) LS.push(url); else W.location.href = url;\n    }; });\n    root.querySelectorAll('[data-ui]').forEach(function (b) { b.onclick = function () { st.ui[b.getAttribute('data-ui')] = b.getAttribute('data-val'); desenhar(); }; });\n    var hora = root.querySelector('#at-hora');\n    st.timers.push(setInterval(function () { if (hora && hora.isConnected) hora.textContent = new Date().toLocaleTimeString('pt-BR'); }, 1000));\n  };\n  var rodape = function (t) { return '<div class=\"at-foot\">' + t + (erroQuery ? '<br><b style=\"color:#FF8A7A\">Erro em uma consulta:</b> ' + esc(erroQuery.message || erroQuery) : '') + '</div>'; };\n  var desenhar = function () {};\n\n  /* =================== página: Qualidade e gargalos =================== */\n  var S = frame('S')[0] || {}, K = frame('K')[0] || {}, Bk = frame('B'), Mq = frame('M'), N = frame('N'), Tq = frame('T'), Ab = frame('A');\n  var temMsg = (num(S.metricas_n) || 0) > 0, temCli = (num(K.com_cliente) || 0) > 0;\n  var perTxt = periodoTxt(S.desde).split(' · ')[0];\n  var rp = function (k) { return pct(K[k], K.com_cliente); };\n\n  var kpis = [\n    kpi('volta', 'Reincidência', temCli ? fmtP(rp('r48')) : '—', COR.erro,\n      temCli ? '48h · <b>24h ' + fmtP(rp('r24')) + '</b> · <b>7 dias ' + fmtP(rp('r7d')) + '</b><br>mesmo cliente e mesmo motivo' : 'aguardando o código do cliente (<b>opa_sync_atendimentos</b>)'),\n    kpi('tma', 'Acima de 1h', fmtN(K.acima1h), COR.alerta,\n      '<b>' + fmtP(pct(K.acima1h, K.fin), 0) + '</b> dos finalizados<br>2h: <b>' + fmtN(K.acima2h) + '</b> · 4h: <b>' + fmtN(K.acima4h) + '</b> (' + fmtP(pct(K.acima4h, K.fin), 0) + ')'),\n    kpi('fila', 'Abandonados na fila', temMsg ? fmtN(K.abandonados) : '—', COR.erro,\n      temMsg ? '<b>' + fmtP(pct(K.abandonados, K.com_msg)) + '</b> dos atendimentos com mensagens<br>cliente escreveu e ninguém respondeu' : 'aguardando o fluxo <b>opa_sync_mensagens</b>'),\n    kpi('seta', 'Reabertos', temCli ? fmtN(K.reabertos) : '—', COR.azul2,\n      temCli ? '<b>' + fmtP(rp('reabertos')) + '</b> voltaram em até 2h<br>para a equipe (qualquer motivo)' : 'aguardando o código do cliente'),\n    kpi('equipe', 'Transferidos', temMsg ? fmtP(pct(K.transferidos, K.com_msg)) : '—', COR.azul,\n      temMsg ? '<b>' + fmtN(K.transferidos) + '</b> passaram por 2+ atendentes' : 'aguardando o fluxo <b>opa_sync_mensagens</b>'),\n    kpi('chat', 'Finalizados', fmtN(K.fin), COR.lima, 'atendimentos humanos encerrados no período<br>base dos indicadores desta aba')\n  ].join('');\n\n  var duracao = function () {\n    if (!Bk.length) return vazio();\n    var cores = ['#94C800', '#A9DB1E', '#C7D96E', '#E9C46A', '#F0B05A', '#FF8A7A', '#E0607A'], tot = Bk.reduce(function (s, r) { return s + (num(r.qtd) || 0); }, 0);\n    return lista(Bk, 'faixa', 'qtd', function (r) { return cores[(+r.ord || 1) - 1]; }, null, function (r) { return fmtN(r.qtd) + ' <span class=\"at-dn\">' + fmtP(pct(r.qtd, tot), 0) + '</span>'; });\n  };\n  var tmaMotivo = function () {\n    return tabela([\n      {t: 'Motivo', l: true, f: function (r) { return esc(r.motivo); }},\n      {t: 'Qtd', f: function (r) { return fmtN(r.qtd); }},\n      {t: 'TMA', f: function (r) { return fmtH(r.tma); }},\n      {t: 'Mediana', f: function (r) { return fmtH(r.tmd); }},\n      {t: '> 4h', f: function (r) { var v = num(r.pct4h); return v == null ? '—' : '<span style=\"color:' + (v >= 20 ? COR.erro : v >= 10 ? COR.alerta : COR.txt) + '\">' + fmtP(v, 0) + '</span>'; }},\n      {t: 'Reinc. 48h', f: function (r) { return temCli ? fmtP(r.r48, 0) : '—'; }},\n      {t: 'CSAT', f: function (r) { var v = num(r.csat); return v == null ? '—' : badge(fmtP(v, 0), v >= 85 ? COR.lima : v >= 75 ? COR.alerta : COR.erro); }}\n    ], Mq);\n  };\n  var negativas = function () {\n    return lista(N, 'motivo', 'neg', COR.erro, function (r) { return '<small>' + fmtP(pct(r.neg, r.aval), 0) + ' das ' + fmtN(r.aval) + ' avaliações</small>'; });\n  };\n  var tempos = function () {\n    if (!temMsg) return aviso('A separação entre <b>tempo de fila</b>, <b>tempo em atendimento</b> e <b>tempo aguardando o cliente</b> vem das mensagens (fluxo <b>opa_sync_mensagens</b>).');\n    if (!Tq.length) return vazio();\n    var mx = Math.max.apply(null, Tq.map(function (r) { return (num(r.fila) || 0) + (num(r.ativo) || 0) + (num(r.cliente) || 0); }));\n    var seg = function (v, c, rot) { var w = 100 * (num(v) || 0) / (mx || 1); return w > 0 ? '<u title=\"' + rot + ': ' + fmtCurto(v) + '\" style=\"display:block;height:100%;width:' + w.toFixed(1) + '%;background:' + c + '\"></u>' : ''; };\n    return '<div class=\"at-bars\">' + Tq.map(function (r) {\n      return '<div class=\"at-br\"><span class=\"n\">' + esc(r.motivo) + ' <small>fila ' + fmtCurto(r.fila) + ' · atendimento ' + fmtCurto(r.ativo) + ' · cliente ' + fmtCurto(r.cliente) + '</small></span><span class=\"v\">' + fmtN(r.qtd) + '</span>' +\n        '<span class=\"t\" style=\"display:flex;height:10px\">' + seg(r.fila, COR.alerta, 'Fila') + seg(r.ativo, COR.azul, 'Em atendimento') + seg(r.cliente, '#5F7A63', 'Aguardando o cliente') + '</span></div>';\n    }).join('') + '</div><div class=\"at-lg\"><span style=\"--c:' + COR.alerta + '\"><i></i>Fila (TME)</span><span style=\"--c:' + COR.azul + '\"><i></i>Em atendimento</span><span style=\"--c:#5F7A63\"><i></i>Aguardando o cliente</span></div>';\n  };\n  var abandonos = function () {\n    if (!temMsg) return vazio('Aguardando o fluxo opa_sync_mensagens');\n    var m = {}; Ab.forEach(function (r) { m[+r.h] = num(r.abandonos); });\n    var hs = []; for (var h = 0; h < 24; h++) hs.push(h);\n    return combo({cats: hs.map(function (h) { return dois(h) + 'h'; }), altura: 190, maxLabels: 12, semLegenda: true,\n      bars: [{nome: 'Abandonos', cor: COR.erro, values: hs.map(function (h) { return m[h] || 0; })}],\n      barLabels: function (i) { return m[i] ? fmtN(m[i]) : ''; },\n      tip: function (i) { return dois(i) + 'h · ' + fmtN(m[i] || 0) + ' abandonos'; }});\n  };\n\n  desenhar = function () {\n    montar(cabecalho(S.sync_min) + barraFiltros(perTxt) +\n      '<div class=\"at-kpis\">' + kpis + '</div>' +\n      '<div class=\"at-row at-r12\">' + box('tma', 'Duração dos atendimentos', 'finalizados pela equipe', duracao()) + box('motivo', 'TMA por motivo', 'top 15 por volume', tmaMotivo()) + '</div>' +\n      '<div class=\"at-row at-r11\">' + box('tme', 'Onde o tempo vai', 'fila · atendimento · aguardando o cliente (média por motivo)', tempos()) + box('star', 'Avaliações negativas por motivo', 'notas 1 e 2', negativas()) + '</div>' +\n      '<div class=\"at-row at-full\">' + box('fila', 'Abandonos na fila por hora', 'hora de abertura', abandonos()) + '</div>' +\n      rodape('<b>Reincidência</b> = o mesmo cliente abriu outro atendimento com o mesmo motivo até 24 h, 48 h ou 7 dias depois do encerramento (cliente só como código, LGPD). ' +\n        '<b>Reaberto</b> = novo atendimento do mesmo cliente com a equipe em até 2 h. <b>Abandonado</b> = cliente escreveu e nenhum atendente respondeu. ' +\n        '<b>Aguardando o cliente</b> = soma dos intervalos entre a última mensagem do atendente e a resposta do cliente.'));\n  };\n  desenhar();\n})(context);\n"
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "setor",
+        "label": "Setor",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_POSTGRESQL-NOC}"
+        },
+        "query": "SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL ORDER BY 1",
+        "definition": "SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL ORDER BY 1",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": "'__all'",
+        "hide": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "Suporte"
+          ],
+          "value": [
+            "Suporte"
+          ]
+        }
+      },
+      {
+        "name": "atendente",
+        "label": "Atendente",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_POSTGRESQL-NOC}"
+        },
+        "query": "SELECT DISTINCT atendente FROM opa_atendimentos WHERE atendente IS NOT NULL AND setor IS DISTINCT FROM 'Agentes Virtuais' ORDER BY 1",
+        "definition": "SELECT DISTINCT atendente FROM opa_atendimentos WHERE atendente IS NOT NULL AND setor IS DISTINCT FROM 'Agentes Virtuais' ORDER BY 1",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": "'__all'",
+        "hide": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "turno",
+        "label": "Turno",
+        "type": "custom",
+        "query": "T1,T2,T3",
+        "multi": true,
+        "includeAll": true,
+        "allValue": "'__all'",
+        "hide": 2,
+        "options": [
+          {
+            "text": "T1",
+            "value": "T1",
+            "selected": false
+          },
+          {
+            "text": "T2",
+            "value": "T2",
+            "selected": false
+          },
+          {
+            "text": "T3",
+            "value": "T3",
+            "selected": false
+          }
+        ],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "motivo",
+        "label": "Motivo",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_POSTGRESQL-NOC}"
+        },
+        "query": "SELECT DISTINCT motivo FROM opa_atendimentos WHERE motivo IS NOT NULL ORDER BY 1",
+        "definition": "SELECT DISTINCT motivo FROM opa_atendimentos WHERE motivo IS NOT NULL ORDER BY 1",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": "'__all'",
+        "hide": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "canal",
+        "label": "Canal",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_POSTGRESQL-NOC}"
+        },
+        "query": "SELECT DISTINCT canal FROM opa_atendimentos WHERE canal IS NOT NULL ORDER BY 1",
+        "definition": "SELECT DISTINCT canal FROM opa_atendimentos WHERE canal IS NOT NULL ORDER BY 1",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": "'__all'",
+        "hide": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "status",
+        "label": "Status",
+        "type": "custom",
+        "query": "F,EA,AG",
+        "multi": true,
+        "includeAll": true,
+        "allValue": "'__all'",
+        "hide": 2,
+        "options": [
+          {
+            "text": "F",
+            "value": "F",
+            "selected": false
+          },
+          {
+            "text": "EA",
+            "value": "EA",
+            "selected": false
+          },
+          {
+            "text": "AG",
+            "value": "AG",
+            "selected": false
+          }
+        ],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": []
+}

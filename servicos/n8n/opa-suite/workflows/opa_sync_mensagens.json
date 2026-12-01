@@ -1,0 +1,238 @@
+{
+  "name": "opa_sync_mensagens",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "trigger",
+      "name": "A cada 10 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "baseurl",
+              "name": "baseUrl",
+              "value": "https://<servidor-opa>/api/v1",
+              "type": "string"
+            },
+            {
+              "id": "lote",
+              "name": "lote",
+              "value": 80,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH bots AS (\n  SELECT id FROM opa_usuarios WHERE tipo = 'bot'\n  UNION SELECT DISTINCT atendente_id FROM opa_atendimentos WHERE setor = 'Agentes Virtuais' AND atendente_id IS NOT NULL\n)\nSELECT a.id, a.data_abertura, (SELECT coalesce(json_agg(id), '[]'::json) FROM bots) AS bots\nFROM opa_atendimentos a\nLEFT JOIN opa_atendimento_metricas m ON m.id = a.id\nWHERE a.status = 'F' AND m.id IS NULL AND a.setor IS DISTINCT FROM 'Agentes Virtuais'\nORDER BY a.data_encerramento DESC NULLS LAST\nLIMIT $1;",
+        "options": {
+          "queryReplacement": "={{ [$('Config').first().json.lote] }}"
+        }
+      },
+      "id": "pendentes",
+      "name": "Pendentes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "TROCAR_PELA_CREDENCIAL_NOC",
+          "name": "Postgres - noc"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.baseUrl }}/atendimento/mensagem",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 5,
+              "batchInterval": 1000
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { id_rota: $json.id }, options: { limit: 1000 } }) }}"
+      },
+      "id": "fetch",
+      "name": "Buscar mensagens",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TROCAR_PELA_CREDENCIAL_OPA",
+          "name": "Opa Suite - Token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Calcula, por atendimento, os tempos a partir das MENSAGENS — só horário e quem enviou.\n// LGPD: o texto das mensagens (campo \"mensagem\") nunca é lido nem gravado.\n// Quem enviou: id_atend = atendente/bot (bot = usuário tipo bot ou o atendente do setor Agentes Virtuais);\n//              id_user  = cliente. Mensagens automáticas (protocolo etc.) vêm com \"tipo\" vazio e são ignoradas.\nconst pend = $('Pendentes').all();\nconst resp = $input.all();\nconst idOf = (v) => (v && typeof v === 'object') ? (v._id || v.id || null) : (v || null);\nconst seg = (a, b) => Math.max(0, Math.round((b - a) / 1000));\nconst metricas = [], atividade = {};\nlet erros = 0, cheios = 0;\n\npend.forEach((p, i) => {\n  const r = (resp[i] || {}).json || {};\n  if (r.error || !Array.isArray(r.data)) { erros++; return; }          // tenta de novo na próxima execução\n  if (r.data.length >= 1000) cheios++;\n  const bots = new Set((p.json.bots || []).map(String));\n  const abertura = Date.parse(p.json.data_abertura);\n  const msgs = r.data\n    .map((m) => {\n      const atend = idOf(m.id_atend), cli = idOf(m.id_user);\n      const quem = atend ? (bots.has(String(atend)) ? 'bot' : 'humano') : (cli ? 'cliente' : 'sistema');\n      return { t: Date.parse(m.data || m.createdAt), quem, atend: atend ? String(atend) : null, real: !!(m.tipo && String(m.tipo).trim()) };\n    })\n    .filter((m) => !isNaN(m.t))\n    .sort((a, b) => a.t - b.t);\n\n  let entrada = isNaN(abertura) ? null : abertura, primeira = null, primeiroAtend = null, idx = -1;\n  msgs.forEach((m, k) => {\n    if (primeira !== null) return;\n    if (m.quem === 'bot') entrada = m.t;\n    if (m.quem === 'humano' && m.real) { primeira = m.t; primeiroAtend = m.atend; idx = k; }\n  });\n\n  const respostas = [], atendentes = new Set();\n  let aguardando = 0, pendCli = null, ultHumano = primeira;\n  if (primeira !== null) {\n    for (let k = idx; k < msgs.length; k++) {\n      const m = msgs[k];\n      if (!m.real) continue;\n      if (m.quem === 'humano') {\n        atendentes.add(m.atend);\n        if (pendCli !== null) { respostas.push(m.t - pendCli); pendCli = null; }\n        ultHumano = m.t;\n      } else if (m.quem === 'cliente' && k > idx) {\n        if (pendCli === null) pendCli = m.t;\n        if (ultHumano !== null) { aguardando += m.t - ultHumano; ultHumano = null; }\n      }\n    }\n  }\n  for (const m of msgs) {\n    if (m.quem !== 'humano' || !m.real) continue;\n    const local = new Date(m.t - 3 * 3600 * 1000);                    // Fortaleza, UTC-3 o ano todo\n    const key = p.json.id + '|' + local.toISOString().slice(0, 10) + '|' + local.getUTCHours() + '|' + m.atend;\n    atividade[key] = (atividade[key] || 0) + 1;\n  }\n\n  const n = (q) => msgs.filter((m) => m.quem === q && (q === 'bot' || m.real)).length;\n  metricas.push({\n    id: p.json.id,\n    msgs_cliente: n('cliente'), msgs_humano: n('humano'), msgs_bot: n('bot'),\n    entrou_fila_em: primeira !== null && entrada !== null ? new Date(entrada).toISOString() : null,\n    primeira_resposta_em: primeira !== null ? new Date(primeira).toISOString() : null,\n    primeiro_atendente_id: primeiroAtend,\n    tme_seg: primeira !== null && entrada !== null ? seg(entrada, primeira) : null,\n    tpr_seg: primeira !== null && !isNaN(abertura) ? seg(abertura, primeira) : null,\n    tmr_seg: respostas.length ? Math.round(respostas.reduce((s, x) => s + x, 0) / respostas.length / 1000) : null,\n    respostas: respostas.length,\n    aguardando_cliente_seg: primeira !== null ? Math.round(aguardando / 1000) : null,\n    atendentes: atendentes.size,\n    transferido: atendentes.size > 1,\n    abandonado: primeira === null && n('cliente') > 0,\n  });\n});\n\nconst ativ = Object.entries(atividade).map(([k, msgs]) => {\n  const [id, dia, hora, atendente_id] = k.split('|');\n  return { id, dia, hora: Number(hora), atendente_id, msgs };\n});\nreturn [{ json: {\n  metricas: JSON.stringify(metricas), atividade: JSON.stringify(ativ), registros: metricas.length,\n  status: erros ? 'erro_parcial' : (cheios ? 'verificar_paginas' : 'ok'),\n  detalhe: erros ? erros + ' atendimento(s) com erro na API — tentados de novo na próxima execução' : (cheios ? cheios + ' atendimento(s) com 1000+ mensagens' : null),\n} }];\n"
+      },
+      "id": "calc",
+      "name": "Calcular tempos (sem texto)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH m AS (\n  INSERT INTO opa_atendimento_metricas (id, processado_em, msgs_cliente, msgs_humano, msgs_bot, entrou_fila_em,\n    primeira_resposta_em, primeiro_atendente_id, tme_seg, tpr_seg, tmr_seg, respostas, aguardando_cliente_seg,\n    atendentes, transferido, abandonado)\n  SELECT x.id, now(), x.msgs_cliente, x.msgs_humano, x.msgs_bot, x.entrou_fila_em, x.primeira_resposta_em,\n    x.primeiro_atendente_id, x.tme_seg, x.tpr_seg, x.tmr_seg, x.respostas, x.aguardando_cliente_seg,\n    x.atendentes, x.transferido, x.abandonado\n  FROM jsonb_to_recordset($1::jsonb) AS x(id text, msgs_cliente int, msgs_humano int, msgs_bot int,\n    entrou_fila_em timestamptz, primeira_resposta_em timestamptz, primeiro_atendente_id text, tme_seg numeric,\n    tpr_seg numeric, tmr_seg numeric, respostas int, aguardando_cliente_seg numeric, atendentes int,\n    transferido boolean, abandonado boolean)\n  ON CONFLICT (id) DO NOTHING\n  RETURNING id),\nh AS (\n  INSERT INTO opa_atividade_hora (dia, hora, atendente_id, msgs)\n  SELECT y.dia, y.hora, y.atendente_id, sum(y.msgs)\n  FROM jsonb_to_recordset($2::jsonb) AS y(id text, dia date, hora int, atendente_id text, msgs int)\n  WHERE y.id IN (SELECT id FROM m)          -- só conta mensagens de atendimentos gravados agora (sem dobrar)\n  GROUP BY 1, 2, 3\n  ON CONFLICT (dia, hora, atendente_id) DO UPDATE SET msgs = opa_atividade_hora.msgs + EXCLUDED.msgs\n  RETURNING 1)\nINSERT INTO opa_sync_log (fluxo, executado_em, registros, status, erro)\nSELECT 'opa_sync_mensagens', now(), (SELECT count(*) FROM m), $3, $4;",
+        "options": {
+          "queryReplacement": "={{ [$json.metricas, $json.atividade, $json.status, $json.detalhe] }}"
+        }
+      },
+      "id": "gravar",
+      "name": "Gravar métricas e log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "TROCAR_PELA_CREDENCIAL_NOC",
+          "name": "Postgres - noc"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## opa_sync_mensagens (a cada 10 min)\n\nPega até `lote` atendimentos **finalizados** ainda sem métricas (mais recentes primeiro), busca as mensagens de cada um (5 por segundo) e grava só **horários e quem enviou**:\n- **TME**: última mensagem do bot → 1ª mensagem humana\n- **1ª resposta**: abertura → 1ª mensagem humana\n- **TMR**: mensagem do cliente → resposta do atendente (média)\n- **Aguardando cliente**: última msg do atendente → resposta do cliente (soma)\n- **Transferido** (2+ atendentes) e **abandonado** (ninguém respondeu)\n- Mensagens por atendente e hora (atendentes ativos)\n\n**LGPD:** o texto das mensagens nunca é lido nem gravado.\n\n**Histórico:** com `lote` 80, ~11 mil atendimentos por dia. O mês carregado termina em 1–2 dias.",
+        "height": 460,
+        "width": 540,
+        "color": 5
+      },
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -200
+      ]
+    }
+  ],
+  "connections": {
+    "A cada 10 min": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Pendentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pendentes": {
+      "main": [
+        [
+          {
+            "node": "Buscar mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar mensagens": {
+      "main": [
+        [
+          {
+            "node": "Calcular tempos (sem texto)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular tempos (sem texto)": {
+      "main": [
+        [
+          {
+            "node": "Gravar métricas e log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

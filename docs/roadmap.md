@@ -236,7 +236,9 @@ Página inicial do navegador dos PCs do suporte, para achar a causa de um proble
 - [ ] Alertas de rádio
 - [x] **Atendimento Opa Suite** ([guia](../servicos/n8n/opa-suite/README.md), 27/11): catálogos diários + atendimentos a cada 5 min (janelas de abertura e encerramento, paginação de 1000), carga histórica manual, Postgres central no [CT 115](../servicos/postgres-noc/README.md), painel executivo para a diretoria; RAM do CT 108 para 4 GB
 - [x] Painel de atendimento v2 no modelo visual do NOC (Business Text), TMA/TME em horas e filtros no próprio painel (28/11)
-- [ ] Atendimento: horário comercial real pelo endpoint de períodos · aviso no Zabbix se o sync parar · 30 dias anteriores carregados para a comparação entre períodos · TME histórico
+- [x] Gestão do suporte (01/12): abas Turnos, Resolutividade, Desempenho individual e Qualidade; fluxos de mensagens (TME/TMR), clientes pseudonimizados, OS do IXC e escala do Frappe
+- [ ] Gestão do suporte: rodar a migração 002, importar os 5 fluxos novos e fazer a primeira carga
+- [ ] Atendimento: horário comercial real pelo endpoint de períodos · aviso no Zabbix se o sync parar · 30 dias anteriores carregados para a comparação entre períodos
 - [ ] Importar a CA do Caddy do n8n no notebook de administração
 - [ ] Segunda ferramenta: detalhe de um host
 - [ ] Fluxos de escrita com aprovação humana
