@@ -194,15 +194,19 @@
         "query": "SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL ORDER BY 1",
         "definition": "SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL ORDER BY 1",
         "refresh": 1,
-        "multi": false,
+        "multi": true,
         "includeAll": true,
         "allValue": "'__all'",
         "hide": 2,
         "sort": 1,
         "current": {
           "selected": true,
-          "text": "Suporte",
-          "value": "Suporte"
+          "text": [
+            "Suporte"
+          ],
+          "value": [
+            "Suporte"
+          ]
         }
       },
       {
@@ -216,7 +220,7 @@
         "query": "SELECT DISTINCT atendente FROM opa_atendimentos WHERE atendente IS NOT NULL AND setor IS DISTINCT FROM 'Agentes Virtuais' ORDER BY 1",
         "definition": "SELECT DISTINCT atendente FROM opa_atendimentos WHERE atendente IS NOT NULL AND setor IS DISTINCT FROM 'Agentes Virtuais' ORDER BY 1",
         "refresh": 1,
-        "multi": false,
+        "multi": true,
         "includeAll": true,
         "allValue": "'__all'",
         "hide": 2,
@@ -236,7 +240,7 @@
         "label": "Turno",
         "type": "custom",
         "query": "T1,T2,T3",
-        "multi": false,
+        "multi": true,
         "includeAll": true,
         "allValue": "'__all'",
         "hide": 2,
@@ -278,7 +282,7 @@
         "query": "SELECT DISTINCT motivo FROM opa_atendimentos WHERE motivo IS NOT NULL ORDER BY 1",
         "definition": "SELECT DISTINCT motivo FROM opa_atendimentos WHERE motivo IS NOT NULL ORDER BY 1",
         "refresh": 1,
-        "multi": false,
+        "multi": true,
         "includeAll": true,
         "allValue": "'__all'",
         "hide": 2,
@@ -304,7 +308,7 @@
         "query": "SELECT DISTINCT canal FROM opa_atendimentos WHERE canal IS NOT NULL ORDER BY 1",
         "definition": "SELECT DISTINCT canal FROM opa_atendimentos WHERE canal IS NOT NULL ORDER BY 1",
         "refresh": 1,
-        "multi": false,
+        "multi": true,
         "includeAll": true,
         "allValue": "'__all'",
         "hide": 2,
@@ -324,7 +328,7 @@
         "label": "Status",
         "type": "custom",
         "query": "F,EA,AG",
-        "multi": false,
+        "multi": true,
         "includeAll": true,
         "allValue": "'__all'",
         "hide": 2,
