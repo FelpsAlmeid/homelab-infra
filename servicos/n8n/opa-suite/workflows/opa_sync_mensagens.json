@@ -85,6 +85,12 @@
               "batchSize": 5,
               "batchInterval": 1000
             }
+          },
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
           }
         },
         "sendHeaders": true,
