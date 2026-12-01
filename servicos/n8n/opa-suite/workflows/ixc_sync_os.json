@@ -75,7 +75,7 @@
         "method": "POST",
         "url": "={{ $('Config').first().json.ixcUrl }}/webservice/v1/su_oss_chamado",
         "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "genericAuthType": "httpBasicAuth",
         "options": {
           "batching": {
             "batch": {
@@ -110,9 +110,9 @@
         300
       ],
       "credentials": {
-        "httpHeaderAuth": {
+        "httpBasicAuth": {
           "id": "TROCAR_PELA_CREDENCIAL_IXC",
-          "name": "IXC - Token"
+          "name": "IXC n8n-ro"
         }
       }
     },
@@ -155,7 +155,7 @@
     },
     {
       "parameters": {
-        "content": "## ixc_sync_os (a cada 30 min)\n\nOS **abertas** e **fechadas** desde `dias` atrás (padrão 3). Para a carga inicial: `dias` = 70 e `paginas` = 10, executar uma vez e voltar para 3/3.\n\n**Credencial `IXC - Token`** (Header Auth): `Authorization` = `Basic <base64 de id_usuario:token>` — a mesma usada nos fluxos de CTO.\n\n**LGPD:** o cliente vira código no banco (`priv.pseud`); texto da OS, endereço e contato não são lidos.\n\nRodar o `ixc_sync_catalogos` antes (assuntos e códigos dos clientes).",
+        "content": "## ixc_sync_os (a cada 30 min)\n\nOS **abertas** e **fechadas** desde `dias` atrás (padrão 3). Para a carga inicial: `dias` = 70 e `paginas` = 10, executar uma vez e voltar para 3/3.\n\n**Credencial `IXC n8n-ro`** (Basic Auth, a mesma dos fluxos de CTO). No perfil do usuário de API do IXC, liberar leitura em `su_oss_chamado`, `su_oss_assunto` e `cliente`.\n\n**LGPD:** o cliente vira código no banco (`priv.pseud`); texto da OS, endereço e contato não são lidos.\n\nRodar o `ixc_sync_catalogos` antes (assuntos e códigos dos clientes).",
         "height": 400,
         "width": 520,
         "color": 5

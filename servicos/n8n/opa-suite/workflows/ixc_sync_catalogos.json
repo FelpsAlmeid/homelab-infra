@@ -69,7 +69,7 @@
         "method": "POST",
         "url": "={{ $('Config').first().json.ixcUrl }}/webservice/v1/{{ $json.alvo }}",
         "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "genericAuthType": "httpBasicAuth",
         "options": {
           "batching": {
             "batch": {
@@ -104,9 +104,9 @@
         300
       ],
       "credentials": {
-        "httpHeaderAuth": {
+        "httpBasicAuth": {
           "id": "TROCAR_PELA_CREDENCIAL_IXC",
-          "name": "IXC - Token"
+          "name": "IXC n8n-ro"
         }
       }
     },
