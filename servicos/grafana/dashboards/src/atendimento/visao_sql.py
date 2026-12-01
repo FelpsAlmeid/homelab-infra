@@ -1,16 +1,4 @@
-"""Atendimento ao Cliente (Opa Suite) — v2 no mesmo modelo visual dos painéis do NOC.
-
-Um único painel Business Text (marcusolsson-dynamictext-panel) com as consultas SQL no próprio painel
-(uma por refId). O JavaScript (at.js) lê os resultados, monta o layout (at.css) e controla período/setor
-pela URL do dashboard. O logo entra como data URI no lugar de __LOGO__ no momento do envio.
-
-Saídas:
-  atendimento-opa-suite.json  -> exportável (datasource ${DS_POSTGRESQL-NOC}, logo vazio)
-"""
-import json, pathlib
-
-AQUI = pathlib.Path(__file__).parent
-DS = {"type": "grafana-postgresql-datasource", "uid": "${DS_POSTGRESQL-NOC}"}
+"""Consultas da Visão geral (mesmas da v2)."""
 BOT = "'Agentes Virtuais'"
 DUR = "EXTRACT(EPOCH FROM (a.data_encerramento - a.data_abertura)) / 60"
 ABERTO = "a.status NOT IN ('EA', 'F')"  # na fila / aguardando
@@ -74,47 +62,3 @@ ORDER BY a.data_abertura ASC LIMIT 7""",
     # lista de setores para os botões de filtro (não depende do filtro atual)
     "L": "SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL ORDER BY 1",
 }
-
-
-def build():
-    css = (AQUI / "at.css").read_text(encoding="utf-8")
-    js = (AQUI / "at.js").read_text(encoding="utf-8").replace("'__LOGO__'", "''")  # logo só no envio
-    targets = [{"refId": k, "datasource": DS, "format": "table", "rawQuery": True, "editorMode": "code", "rawSql": v}
-               for k, v in SQL.items()]
-    painel = {
-        "id": 1, "type": "marcusolsson-dynamictext-panel", "title": "", "transparent": True,
-        "gridPos": {"x": 0, "y": 0, "w": 24, "h": 46}, "datasource": DS, "targets": targets,
-        "options": {
-            "renderMode": "data", "editors": ["styles", "afterRender"], "editor": {"format": "auto", "language": "html"},
-            "content": '<div id="at-root"></div>', "defaultContent": '<div id="at-root"></div>',
-            "contentPartials": [], "externalStyles": [], "helpers": "", "wrap": False,
-            "styles": css, "afterRender": js,
-        },
-    }
-    return {
-        "__inputs": [{"name": "DS_POSTGRESQL-NOC", "label": "Postgres - noc", "type": "datasource",
-                      "pluginId": "grafana-postgresql-datasource", "pluginName": "PostgreSQL"}],
-        "__requires": [{"type": "grafana", "id": "grafana", "name": "Grafana", "version": "13.0.0"},
-                       {"type": "panel", "id": "marcusolsson-dynamictext-panel", "name": "Business Text", "version": "6.3.1"},
-                       {"type": "datasource", "id": "grafana-postgresql-datasource", "name": "PostgreSQL", "version": "1.0.0"}],
-        "uid": "noc-atendimento-opa",
-        "title": "Atendimento ao Cliente — Opa Suite",
-        "description": "Painel executivo de atendimento (Opa Suite → n8n → Postgres noc), no modelo visual do NOC.",
-        "tags": ["atendimento", "opa-suite", "diretoria", "conecta"],
-        "timezone": "America/Fortaleza", "refresh": "5m", "graphTooltip": 0, "editable": True,
-        "time": {"from": "now-30d", "to": "now"}, "timepicker": {"refresh_intervals": ["5m", "15m", "1h"]},
-        "schemaVersion": 41, "panels": [painel],
-        "templating": {"list": [{
-            "name": "setor", "label": "Setor", "type": "query", "datasource": DS, "hide": 2,
-            "query": "SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL ORDER BY 1",
-            "definition": "SELECT DISTINCT setor FROM opa_atendimentos WHERE setor IS NOT NULL ORDER BY 1",
-            "refresh": 2, "multi": True, "includeAll": True,
-            "current": {"selected": True, "text": ["All"], "value": ["$__all"]}, "sort": 1}]},
-        "annotations": {"list": []}, "links": [],
-    }
-
-
-if __name__ == "__main__":
-    out = AQUI.parent.parent / "atendimento-opa-suite.json"
-    out.write_text(json.dumps(build(), ensure_ascii=False, indent=2), encoding="utf-8")
-    print("ok", out, out.stat().st_size, "bytes")

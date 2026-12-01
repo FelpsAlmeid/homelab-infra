@@ -16,6 +16,23 @@ flowchart LR
 | [`opa_sync_catalogos`](workflows/opa_sync_catalogos.json) | Diário 04:20 | Canais, atendentes, setores e motivos → tabelas de apoio (resolve ID → nome) |
 | [`opa_sync_atendimentos`](workflows/opa_sync_atendimentos.json) | 5 min | Duas janelas de 2 dias (**abertura** e **encerramento**) → upsert em `opa_atendimentos` |
 | [`opa_backfill_atendimentos`](workflows/opa_backfill_atendimentos.json) | Manual | Carga histórica dia a dia, em blocos (`diasInicio`/`diasFim` no nó **Config**) |
+| [`opa_sync_mensagens`](workflows/opa_sync_mensagens.json) | 10 min | Mensagens de até 80 atendimentos finalizados por vez → TME, 1ª resposta, TMR, tempo aguardando o cliente, transferência, abandono e atendentes ativos por hora (**só horários, nunca o texto**) |
+| [`opa_sync_clientes`](workflows/opa_sync_clientes.json) | Diário 04:40 | Cliente da Opa → código do CPF/CNPJ (HMAC no banco) |
+| [`ixc_sync_catalogos`](workflows/ixc_sync_catalogos.json) | Diário 05:10 | IXC: assuntos de OS e código do CPF/CNPJ de cada cliente |
+| [`ixc_sync_os`](workflows/ixc_sync_os.json) | 30 min | IXC: OS abertas e fechadas nos últimos `dias` (carga inicial: 70) |
+| [`frappe_sync_escala`](workflows/frappe_sync_escala.json) | Diário 05:30 | Frappe HR: atribuições de turno (quem trabalha em que horário) |
+
+### Fase 2 — gestão do suporte (01/12/2026)
+
+Os cinco últimos fluxos alimentam as abas **Turnos**, **Resolutividade**, **Desempenho individual** e **Qualidade** do [painel](../../grafana/README.md). Antes, rodar a migração [`002_gestao_suporte.sql`](002_gestao_suporte.sql) no CT 115 (idempotente).
+
+- **LGPD — pseudonimização:** o id do cliente na Opa, o id no IXC e o CPF/CNPJ chegam ao banco só para virar um código **HMAC-SHA256** (`priv.pseud`). A chave fica no schema `priv`, sem acesso do `grafana_ro`. Assim dá para saber que é o mesmo cliente voltando (reincidência) e ligar atendimento a OS sem guardar quem é. **A chave precisa entrar no backup do CT 115**; se mudar, os códigos antigos param de bater.
+- **Atendimento → OS:** mesmo CPF/CNPJ, OS aberta entre 10 min antes da abertura e 2 h depois do encerramento do atendimento.
+- **Mensagens:** a listagem de atendimentos não traz quando o atendente assumiu. O `opa_sync_mensagens` lê, por atendimento, só a data e quem enviou cada mensagem (`id_atend` = atendente ou bot, `id_user` = cliente). Mensagens automáticas (protocolo) vêm com `tipo` vazio e são ignoradas.
+- **Escala:** o turno sai do horário de entrada da atribuição no Frappe (antes das 10h = 1º, até 15h = 2º, depois = 3º; entrada antes das 10h e saída depois das 16h = integral). Atendente da Opa ↔ colaborador do Frappe pelo nome; exceções em `opa_atendente_colaborador`.
+- **Credenciais novas:** `IXC - Token` (Header Auth, `Basic <base64 de id:token>`) e `Frappe HR - Token` (Header Auth, `token <api_key>:<api_secret>`, usuário só leitura). No token da Opa, incluir **Visualizar em Clientes**.
+- **Firewall do CT 108:** saída para o servidor do IXC (443) e para o Frappe HR (CT 113).
+- **Ordem da primeira carga:** migração → reimportar `opa_sync_atendimentos` e `opa_backfill_atendimentos` (agora gravam o código do cliente) e rodar o backfill 0–30 e 30–60 → `ixc_sync_catalogos` → `opa_sync_clientes` → `ixc_sync_os` com `dias` 70 uma vez → ativar todos. O `opa_sync_mensagens` processa o histórico sozinho (~480 por hora).
 
 - **Janela de encerramento:** sem ela, um atendimento aberto antes da janela ficaria "em aberto" para sempre no banco.
 - **Data final:** a janela vai até **amanhã**, porque a API só aceita o dia (`yyyy-MM-dd`) e não documenta se a data final é inclusiva.
@@ -123,4 +140,4 @@ Painel executivo: [`servicos/grafana`](../../grafana/README.md#atendimento-ao-cl
 - Horário comercial real pelo endpoint de períodos do Opa, em vez da regra fixa.
 - Aviso no Zabbix quando o sync parar (o painel já mostra "dados atualizados há X min").
 - Carga histórica dos 30 dias anteriores ao primeiro mês, para a comparação "vs período anterior" do painel.
-- TME histórico (ver "Não há o momento em que o atendente assumiu" acima).
+- ~~TME histórico~~: `opa_sync_mensagens` (01/12).

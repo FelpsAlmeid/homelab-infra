@@ -1,0 +1,232 @@
+{
+  "name": "ixc_sync_catalogos",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "10 5 * * *"
+            }
+          ]
+        }
+      },
+      "id": "trigger",
+      "name": "Diário 05:10",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ixcurl",
+              "name": "ixcUrl",
+              "value": "https://<servidor-ixc>",
+              "type": "string"
+            },
+            {
+              "id": "paginasclientes",
+              "name": "paginasClientes",
+              "value": 20,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const cfg = $('Config').first().json;\nconst out = [{ json: { alvo: 'su_oss_assunto', qtype: 'su_oss_assunto.id', query: '0', oper: '>', page: 1, sortname: 'su_oss_assunto.id' } }];\nfor (let page = 1; page <= cfg.paginasClientes; page++)\n  out.push({ json: { alvo: 'cliente', qtype: 'cliente.id', query: '0', oper: '>', page, sortname: 'cliente.id' } });\nreturn out;\n"
+      },
+      "id": "gerar",
+      "name": "Gerar páginas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.ixcUrl }}/webservice/v1/{{ $json.alvo }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 2,
+              "batchInterval": 1000
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "ixcsoft",
+              "value": "listar"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ qtype: $json.qtype, query: $json.query, oper: $json.oper, page: String($json.page), rp: '1000', sortname: $json.sortname, sortorder: 'asc' }) }}"
+      },
+      "id": "fetch",
+      "name": "Buscar no IXC",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TROCAR_PELA_CREDENCIAL_IXC",
+          "name": "IXC - Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// LGPD: do cliente seguem só id e cnpj_cpf, e o banco grava os dois como código (HMAC).\nconst pags = $('Gerar páginas').all().map((i) => i.json), resp = $input.all();\nconst assuntos = [], clientes = new Map();\nlet ultimaCheia = false;\npags.forEach((p, i) => {\n  const regs = (((resp[i] || {}).json || {}).registros) || [];\n  if (p.alvo === 'su_oss_assunto') regs.forEach((a) => assuntos.push({ id: String(a.id), assunto: a.assunto || null }));\n  else { regs.forEach((c) => { if (c && c.id) clientes.set(String(c.id), { id: String(c.id), doc: c.cnpj_cpf || null }); });\n         ultimaCheia = regs.length >= 1000; }\n});\nreturn [{ json: { assuntos: JSON.stringify(assuntos), clientes: JSON.stringify([...clientes.values()]),\n  registros: clientes.size, status: ultimaCheia ? 'verificar_paginas' : 'ok',\n  detalhe: ultimaCheia ? 'Última página de clientes cheia — aumente \"paginasClientes\"' : null } }];\n"
+      },
+      "id": "juntar",
+      "name": "Juntar (só id e documento)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH a AS (\n  INSERT INTO ixc_assuntos (id, assunto, atualizado_em)\n  SELECT x.id, x.assunto, now() FROM jsonb_to_recordset($1::jsonb) AS x(id text, assunto text)\n  ON CONFLICT (id) DO UPDATE SET assunto = EXCLUDED.assunto, atualizado_em = now()\n  RETURNING 1),\nc AS (\n  INSERT INTO ixc_clientes_ref (ixc_ref, doc_ref, atualizado_em)\n  SELECT priv.pseud('ixc:' || y.id), priv.pseud_doc(y.doc), now() FROM jsonb_to_recordset($2::jsonb) AS y(id text, doc text)\n  ON CONFLICT (ixc_ref) DO UPDATE SET doc_ref = EXCLUDED.doc_ref, atualizado_em = now()\n  RETURNING 1)\nINSERT INTO opa_sync_log (fluxo, executado_em, registros, status, erro)\nSELECT 'ixc_sync_catalogos', now(), (SELECT count(*) FROM c), $3, $4;",
+        "options": {
+          "queryReplacement": "={{ [$json.assuntos, $json.clientes, $json.status, $json.detalhe] }}"
+        }
+      },
+      "id": "gravar",
+      "name": "Gravar assuntos, códigos e log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "TROCAR_PELA_CREDENCIAL_NOC",
+          "name": "Postgres - noc"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ixc_sync_catalogos (diário 05:10)\n\n- **Assuntos de OS** (`su_oss_assunto`): nome do assunto nos painéis.\n- **Clientes** (`cliente`): grava só o código do id e o código do CPF/CNPJ (HMAC no banco).\n\nRodar uma vez **antes** do `ixc_sync_os`.",
+        "height": 300,
+        "width": 480,
+        "color": 5
+      },
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "Diário 05:10": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Gerar páginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar páginas": {
+      "main": [
+        [
+          {
+            "node": "Buscar no IXC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar no IXC": {
+      "main": [
+        [
+          {
+            "node": "Juntar (só id e documento)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar (só id e documento)": {
+      "main": [
+        [
+          {
+            "node": "Gravar assuntos, códigos e log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

@@ -1,0 +1,260 @@
+{
+  "name": "frappe_sync_escala",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 5 * * *"
+            }
+          ]
+        }
+      },
+      "id": "trigger",
+      "name": "Diário 05:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "frappeurl",
+              "name": "frappeUrl",
+              "value": "http://<frappe-hr>",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.frappeUrl }}/api/resource/Shift Type",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "fields",
+              "value": "[\"name\",\"start_time\",\"end_time\"]"
+            },
+            {
+              "name": "limit_page_length",
+              "value": "0"
+            }
+          ]
+        }
+      },
+      "id": "tipos",
+      "name": "Buscar tipos de turno",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TROCAR_PELA_CREDENCIAL_FRAPPE",
+          "name": "Frappe HR - Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.frappeUrl }}/api/resource/Shift Assignment",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "fields",
+              "value": "[\"name\",\"employee_name\",\"shift_type\",\"start_date\",\"end_date\"]"
+            },
+            {
+              "name": "filters",
+              "value": "[[\"docstatus\",\"=\",1],[\"status\",\"=\",\"Active\"]]"
+            },
+            {
+              "name": "limit_page_length",
+              "value": "0"
+            }
+          ]
+        }
+      },
+      "id": "atrib",
+      "name": "Buscar atribuições",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TROCAR_PELA_CREDENCIAL_FRAPPE",
+          "name": "Frappe HR - Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Junta Shift Assignment (quem, de quando a quando) com Shift Type (horário).\nconst tipos = {};\nfor (const t of (($('Buscar tipos de turno').first().json || {}).data || [])) tipos[t.name] = t;\nconst rows = [];\nfor (const a of (($input.first().json || {}).data || [])) {\n  const t = tipos[a.shift_type] || {};\n  rows.push({ id: a.name, colaborador: a.employee_name, tipo_turno: a.shift_type, data_inicio: a.start_date,\n              data_fim: a.end_date || null, hora_inicio: t.start_time || null, hora_fim: t.end_time || null });\n}\nif (!rows.length) throw new Error('Nenhuma atribuição de turno veio do Frappe — nada foi alterado no banco.');\nreturn [{ json: { escala: JSON.stringify(rows), registros: rows.length } }];\n"
+      },
+      "id": "juntar",
+      "name": "Juntar escala",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH x AS (\n  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(id text, colaborador text, tipo_turno text, data_inicio date,\n    data_fim date, hora_inicio time, hora_fim time)),\nd AS (DELETE FROM escala_atribuicoes e WHERE NOT EXISTS (SELECT 1 FROM x WHERE x.id = e.id) RETURNING 1),\nu AS (\n  INSERT INTO escala_atribuicoes (id, colaborador, tipo_turno, data_inicio, data_fim, hora_inicio, hora_fim, atualizado_em)\n  SELECT id, colaborador, tipo_turno, data_inicio, data_fim, hora_inicio, hora_fim, now() FROM x\n  ON CONFLICT (id) DO UPDATE SET colaborador = EXCLUDED.colaborador, tipo_turno = EXCLUDED.tipo_turno,\n    data_inicio = EXCLUDED.data_inicio, data_fim = EXCLUDED.data_fim, hora_inicio = EXCLUDED.hora_inicio,\n    hora_fim = EXCLUDED.hora_fim, atualizado_em = now()\n  RETURNING 1)\nINSERT INTO opa_sync_log (fluxo, executado_em, registros, status, erro)\nSELECT 'frappe_sync_escala', now(), (SELECT count(*) FROM u), 'ok', NULL;",
+        "options": {
+          "queryReplacement": "={{ [$json.escala] }}"
+        }
+      },
+      "id": "gravar",
+      "name": "Gravar escala e log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "TROCAR_PELA_CREDENCIAL_NOC",
+          "name": "Postgres - noc"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## frappe_sync_escala (diário 05:30)\n\nLê as **atribuições de turno** ativas do Frappe HR (CT 113) e grava quem trabalha em que horário, de quando a quando. O painel liga o atendente da Opa ao colaborador pelo nome (`v_atendente_colaborador`); se um nome não bater, cadastrar em `opa_atendente_colaborador`.\n\n**Credencial `Frappe HR - Token`** (Header Auth): `Authorization` = `token <api_key>:<api_secret>` de um usuário só leitura.\n\nO turno é deduzido pela entrada: antes de 10h = T1, até 15h = T2, depois = T3; entrada antes das 10h e saída depois das 16h = Integral.",
+        "height": 420,
+        "width": 520,
+        "color": 5
+      },
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -200
+      ]
+    }
+  ],
+  "connections": {
+    "Diário 05:30": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Buscar tipos de turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar tipos de turno": {
+      "main": [
+        [
+          {
+            "node": "Buscar atribuições",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar atribuições": {
+      "main": [
+        [
+          {
+            "node": "Juntar escala",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar escala": {
+      "main": [
+        [
+          {
+            "node": "Gravar escala e log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

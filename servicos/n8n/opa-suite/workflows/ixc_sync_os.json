@@ -1,0 +1,238 @@
+{
+  "name": "ixc_sync_os",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "trigger",
+      "name": "A cada 30 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ixcurl",
+              "name": "ixcUrl",
+              "value": "https://<servidor-ixc>",
+              "type": "string"
+            },
+            {
+              "id": "dias",
+              "name": "dias",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "paginas",
+              "name": "paginas",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Duas janelas: OS abertas e OS fechadas desde (hoje - dias). Para a carga inicial, dias = 70 uma vez.\nconst cfg = $('Config').first().json;\nconst desde = $now.setZone('America/Fortaleza').minus({ days: cfg.dias }).toFormat('yyyy-MM-dd 00:00:00');\nconst out = [];\nfor (const campo of ['data_abertura', 'data_fechamento'])\n  for (let page = 1; page <= cfg.paginas; page++)\n    out.push({ json: { janela: campo, qtype: 'su_oss_chamado.' + campo, query: desde, oper: '>=', page, sortname: 'su_oss_chamado.id' } });\nreturn out;\n"
+      },
+      "id": "gerar",
+      "name": "Gerar páginas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.ixcUrl }}/webservice/v1/su_oss_chamado",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 2,
+              "batchInterval": 1000
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "ixcsoft",
+              "value": "listar"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ qtype: $json.qtype, query: $json.query, oper: $json.oper, page: String($json.page), rp: '1000', sortname: $json.sortname, sortorder: 'asc' }) }}"
+      },
+      "id": "fetch",
+      "name": "Buscar OS (IXC)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TROCAR_PELA_CREDENCIAL_IXC",
+          "name": "IXC - Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// LGPD: da OS seguem só número, cliente (vira código no banco), assunto, setor, status e datas.\n// Texto da OS, endereço, técnico e contato não são lidos.\nconst os = new Map();\nfor (const it of $input.all()) for (const o of ((it.json && it.json.registros) || [])) {\n  if (!o || !o.id) continue;\n  os.set(String(o.id), { id: String(o.id), id_cliente: o.id_cliente ? String(o.id_cliente) : null,\n    id_assunto: o.id_assunto ? String(o.id_assunto) : null, setor: o.setor ? String(o.setor) : null,\n    status: o.status || null, data_abertura: o.data_abertura || null, data_fechamento: o.data_fechamento || null });\n}\nconst pags = $('Gerar páginas').all().map((i) => i.json), resp = $input.all();\nconst ult = {}; pags.forEach((p, i) => { ult[p.janela] = i; });\nconst faltou = Object.values(ult).some((i) => (((resp[i] || {}).json || {}).registros || []).length >= 1000);\nreturn [{ json: { os: JSON.stringify([...os.values()]), registros: os.size,\n  status: faltou ? 'verificar_paginas' : 'ok', detalhe: faltou ? 'Última página cheia — aumente \"paginas\" no Config' : null } }];\n"
+      },
+      "id": "juntar",
+      "name": "Juntar OS (sem texto)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  INSERT INTO ixc_os (id, ixc_ref, assunto_id, assunto, setor_id, status, data_abertura, data_fechamento, atualizado_em)\n  SELECT x.id, priv.pseud('ixc:' || x.id_cliente), x.id_assunto, (SELECT assunto FROM ixc_assuntos WHERE id = x.id_assunto),\n    x.setor, x.status, CASE WHEN coalesce(x.data_abertura, '') = '' OR x.data_abertura LIKE '0000%' THEN NULL ELSE x.data_abertura::timestamp AT TIME ZONE 'America/Fortaleza' END, CASE WHEN coalesce(x.data_fechamento, '') = '' OR x.data_fechamento LIKE '0000%' THEN NULL ELSE x.data_fechamento::timestamp AT TIME ZONE 'America/Fortaleza' END, now()\n  FROM jsonb_to_recordset($1::jsonb) AS x(id text, id_cliente text, id_assunto text, setor text, status text,\n    data_abertura text, data_fechamento text)\n  ON CONFLICT (id) DO UPDATE SET ixc_ref = EXCLUDED.ixc_ref, assunto_id = EXCLUDED.assunto_id, assunto = EXCLUDED.assunto,\n    setor_id = EXCLUDED.setor_id, status = EXCLUDED.status, data_abertura = EXCLUDED.data_abertura,\n    data_fechamento = EXCLUDED.data_fechamento, atualizado_em = now()\n  RETURNING 1)\nINSERT INTO opa_sync_log (fluxo, executado_em, registros, status, erro)\nSELECT 'ixc_sync_os', now(), (SELECT count(*) FROM u), $2, $3;",
+        "options": {
+          "queryReplacement": "={{ [$json.os, $json.status, $json.detalhe] }}"
+        }
+      },
+      "id": "gravar",
+      "name": "Gravar OS e log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "TROCAR_PELA_CREDENCIAL_NOC",
+          "name": "Postgres - noc"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ixc_sync_os (a cada 30 min)\n\nOS **abertas** e **fechadas** desde `dias` atrás (padrão 3). Para a carga inicial: `dias` = 70 e `paginas` = 10, executar uma vez e voltar para 3/3.\n\n**Credencial `IXC - Token`** (Header Auth): `Authorization` = `Basic <base64 de id_usuario:token>` — a mesma usada nos fluxos de CTO.\n\n**LGPD:** o cliente vira código no banco (`priv.pseud`); texto da OS, endereço e contato não são lidos.\n\nRodar o `ixc_sync_catalogos` antes (assuntos e códigos dos clientes).",
+        "height": 400,
+        "width": 520,
+        "color": 5
+      },
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -180
+      ]
+    }
+  ],
+  "connections": {
+    "A cada 30 min": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Gerar páginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar páginas": {
+      "main": [
+        [
+          {
+            "node": "Buscar OS (IXC)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar OS (IXC)": {
+      "main": [
+        [
+          {
+            "node": "Juntar OS (sem texto)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar OS (sem texto)": {
+      "main": [
+        [
+          {
+            "node": "Gravar OS e log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

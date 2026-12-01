@@ -26,7 +26,7 @@ Configuração por variáveis em `/etc/default/grafana-server` (o `grafana.ini` 
 | Quando o cliente procura | Mapa de calor dia × hora e o horário de pico |
 | Equipe, motivos, em aberto | Top 8 da equipe humana (com TMA), top 8 motivos e os 7 atendimentos abertos há mais tempo |
 
-Fonte do painel em [`dashboards/src/atendimento/`](dashboards/src/atendimento): `at.css`, `at.js` e `build_v2.py`, que junta tudo no JSON com as consultas SQL (uma por `refId` no próprio painel; o JS lê `context.panelData.series`).
+Fonte em [`dashboards/src/atendimento/`](dashboards/src/atendimento): `core.css`/`core.js` (cabeçalho, abas, filtros, cards, gráfico combinado, tabelas), um JS por aba, `sql.py` e `build.py`, que gera os cinco JSON com as consultas SQL (uma por `refId` no próprio painel; o JS lê `context.panelData.series`).
 
 Decisões de leitura:
 - **Tempos em horas.** `2h 04m` até 48 h; acima disso, `3d 05h`.
@@ -35,6 +35,22 @@ Decisões de leitura:
 - **Variação vs período anterior** só aparece quando o banco já tem dados de todo o período anterior; antes disso o card diz "sem histórico do período anterior", em vez de mostrar um +6.000% enganoso.
 - **O bot fica fora** do TMA e do ranking da equipe. O percentual resolvido pelo bot considera todos os setores, de propósito.
 - **Dia local** (`America/Fortaleza`) nas barras diárias e no mapa de calor.
+
+### Abas de gestão do suporte (v3, 01/12/2026)
+
+O cabeçalho ganhou **abas** que trocam de dashboard levando o período e os filtros. As quatro novas usam o setor **Suporte** como padrão e têm filtros por período, setor, atendente, turno, motivo, canal e status (variáveis ocultas, controladas pelos seletores do painel).
+
+| Aba (uid) | Conteúdo |
+|---|---|
+| Turnos e demanda (`noc-atend-turnos`) | Gráfico de 24 h com **barras de atendimentos e linha de TME** e as faixas dos turnos (07–13h, 13–19h, 16–21h50); atendentes por hora e carga por atendente; cartões por turno (volume, média/dia, pico, TMA, TME, CSAT, atendentes, carga); turno × dia da semana; desempenho pelo turno da **escala do Frappe** |
+| Resolutividade (`noc-atend-resolutividade`) | % que gerou OS, % resolvido remotamente, reincidência 48 h, OS por 100 atendimentos, cobertura; evolução semanal (12) e mensal (6); tabela por atendente contra a média; OS por motivo e por assunto do IXC |
+| Desempenho individual (`noc-atend-individual`) | Sem atendente: tabela da equipe com cores contra a média. Com atendente: recebidos/finalizados e conclusão, TMA, TMR e 1ª resposta, OS e resolução remota, CSAT, transferidos, evolução diária e por hora comparada ao setor |
+| Qualidade e gargalos (`noc-atend-qualidade`) | Reincidência 24 h/48 h/7 dias, acima de 1/2/4 h, abandonos, reabertos, transferidos; faixas de duração; TMA por motivo; fila × atendimento × aguardando o cliente; avaliações negativas por motivo; abandonos por hora |
+
+Detalhes que pegaram:
+- **Variável com aspas:** com `multi: false`, o Grafana 13 interpola o valor **sem aspas** (`setor IN (Suporte)`). Todas ficam `multi: true` (a interface só escolhe um) e o "todos" é o `allValue` `'__all'`: `('__all' IN ($x) OR coluna IN ($x))`.
+- **Cruzamentos por `EXISTS`** (OS e reincidência), usando os índices por cliente e data. As views `v_atendimento_os` e `v_atendimento_retorno` existem para consultas avulsas, mas recalculam tudo e deixavam o painel lento.
+- Enquanto um fluxo não rodou, o card mostra "aguardando o fluxo …" em vez de zero.
 
 ### Ao importar
 
