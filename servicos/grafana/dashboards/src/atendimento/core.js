@@ -141,6 +141,9 @@
       var seg = [], segs = [];
       l.values.forEach(function (v, i) { v = num(v); if (v == null) { if (seg.length) segs.push(seg); seg = []; } else seg.push([cx(i), sy2(v), v, i]); });
       if (seg.length) segs.push(seg);
+      /* horas sem dado suficiente: liga os trechos com um tracejado fino em vez de quebrar a linha */
+      if (l.ponte !== false) for (var k = 1; k < segs.length; k++) { var pa = segs[k - 1][segs[k - 1].length - 1], pb = segs[k][0];
+        g += '<line x1="' + pa[0].toFixed(1) + '" y1="' + pa[1].toFixed(1) + '" x2="' + pb[0].toFixed(1) + '" y2="' + pb[1].toFixed(1) + '" stroke="' + l.cor + '" stroke-width="2" stroke-dasharray="3 6" stroke-linecap="round" opacity=".55"/>'; }
       segs.forEach(function (s) { g += '<polyline points="' + s.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="none" stroke="' + l.cor + '" stroke-width="' + (l.dash ? 2 : 3) + '"' + (l.dash ? ' stroke-dasharray="6 5"' : '') + ' stroke-linejoin="round" stroke-linecap="round"/>'; });
       if (!l.dash) segs.forEach(function (s) { s.forEach(function (p) {
         g += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4.5" fill="' + l.cor + '" stroke="#16241A" stroke-width="2"><title>' + esc((o.tip ? o.tip(p[3]) : '') ) + '</title></circle>';
