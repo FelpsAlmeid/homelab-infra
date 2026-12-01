@@ -110,7 +110,7 @@
 .at-tab svg{width:14px;height:14px}
 .at-tab:hover{color:#EAF3E4;border-color:#94C800}
 .at-tab.at-on{background:linear-gradient(145deg,#1F4D27,#16241A);color:#EAF3E4;border-color:#94C800;box-shadow:inset 0 -2px 0 #94C800}
-.at-sel{font:inherit;font-size:11.5px;font-weight:600;color:#EAF3E4;background:#132017;border:1px solid #2A3B2D;border-radius:20px;padding:4px 26px 4px 12px;cursor:pointer;max-width:210px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#94C800 50%),linear-gradient(135deg,#94C800 50%,transparent 50%);background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.at-sel{font:inherit;font-size:11.5px;height:27px;line-height:17px;min-height:27px;margin:0;font-weight:600;color:#EAF3E4;background:#132017;border:1px solid #2A3B2D;border-radius:20px;padding:4px 26px 4px 12px;cursor:pointer;max-width:210px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#94C800 50%),linear-gradient(135deg,#94C800 50%,transparent 50%);background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px;background-repeat:no-repeat}
 .at-sel:hover{border-color:#94C800}
 .at-sel.at-ativo{border-color:#94C800;box-shadow:0 0 0 1px #94C800 inset}
 .at-sel option{background:#132017;color:#EAF3E4}

@@ -24,6 +24,7 @@
     for (var r = 0; r < n; r++) { var o = {}; cols.forEach(function (c) { o[c.n] = c.v[r]; }); rows.push(o); }
     return rows;
   };
+  st.refs = series.map(function (s) { return s.refId; }); st.erros = ((context.panelData && context.panelData.errors) || []).map(function (e) { return (e.refId || '') + ': ' + (e.message || ''); });
   var erroQuery = (context.panelData && context.panelData.errors && context.panelData.errors[0]) || (context.panelData && context.panelData.error) || null;
 
   /* ---------- formatação ---------- */
