@@ -1,0 +1,228 @@
+{
+  "name": "opa_sync_clientes",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "40 4 * * *"
+            }
+          ]
+        }
+      },
+      "id": "trigger",
+      "name": "Diário 04:40",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "baseurl",
+              "name": "baseUrl",
+              "value": "https://<servidor-opa>/api/v1",
+              "type": "string"
+            },
+            {
+              "id": "paginas",
+              "name": "paginas",
+              "value": 30,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Clientes da Opa (status A e I), 1000 por página.\nconst N = $('Config').first().json.paginas;\nconst out = [];\nfor (const status of ['A', 'I']) for (let i = 0; i < N; i++) out.push({ json: { status, skip: i * 1000 } });\nreturn out;\n"
+      },
+      "id": "gerar",
+      "name": "Gerar páginas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.baseUrl }}/cliente/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 5,
+              "batchInterval": 1000
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { status: $json.status }, options: { skip: $json.skip, limit: 1000 } }) }}"
+      },
+      "id": "fetch",
+      "name": "Buscar clientes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TROCAR_PELA_CREDENCIAL_OPA",
+          "name": "Opa Suite - Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// LGPD: só _id e cpf_cnpj seguem, e o banco transforma os dois em código (HMAC). Nome, telefone etc. não são lidos.\nconst vistos = new Map();\nlet cheia = false;\nfor (const it of $input.all()) {\n  const dados = (it.json && it.json.data) || [];\n  if (dados.length >= 1000) cheia = true;\n  for (const c of dados) if (c && c._id) vistos.set(c._id, { id: String(c._id), doc: c.cpf_cnpj ? String(c.cpf_cnpj) : null });\n}\n// Só a última página de cada status importa para o aviso de \"aumente as páginas\"\nconst pags = $('Gerar páginas').all().map((i) => i.json), resp = $input.all();\nconst ult = {}; pags.forEach((p, i) => { ult[p.status] = i; });\nconst faltou = Object.values(ult).some((i) => (((resp[i] || {}).json || {}).data || []).length >= 1000);\nreturn [{ json: { clientes: JSON.stringify([...vistos.values()]), registros: vistos.size,\n  status: faltou ? 'verificar_paginas' : 'ok', detalhe: faltou ? 'Última página cheia — aumente \"paginas\" no Config' : null } }];\n"
+      },
+      "id": "juntar",
+      "name": "Juntar (só id e documento)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  INSERT INTO opa_clientes_ref (cliente_ref, doc_ref, atualizado_em)\n  SELECT priv.pseud('opa:' || x.id), priv.pseud_doc(x.doc), now()\n  FROM jsonb_to_recordset($1::jsonb) AS x(id text, doc text) WHERE x.id IS NOT NULL\n  ON CONFLICT (cliente_ref) DO UPDATE SET doc_ref = EXCLUDED.doc_ref, atualizado_em = now()\n  RETURNING 1)\nINSERT INTO opa_sync_log (fluxo, executado_em, registros, status, erro)\nSELECT 'opa_sync_clientes', now(), (SELECT count(*) FROM u), $2, $3;",
+        "options": {
+          "queryReplacement": "={{ [$json.clientes, $json.status, $json.detalhe] }}"
+        }
+      },
+      "id": "gravar",
+      "name": "Gravar códigos e log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "TROCAR_PELA_CREDENCIAL_NOC",
+          "name": "Postgres - noc"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## opa_sync_clientes (diário 04:40)\n\nLiga o cliente do atendimento ao **CPF/CNPJ** sem guardar nenhum dos dois: o banco grava só códigos HMAC (`priv.pseud`). O mesmo código do documento sai do IXC, e é assim que o atendimento encontra a OS.\n\nPrecisa da permissão **Visualizar em Clientes** no perfil do token da Opa.\n\n`paginas` = páginas de 1000 por status (A e I).",
+        "height": 340,
+        "width": 500,
+        "color": 5
+      },
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -160
+      ]
+    }
+  ],
+  "connections": {
+    "Diário 04:40": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Gerar páginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar páginas": {
+      "main": [
+        [
+          {
+            "node": "Buscar clientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar clientes": {
+      "main": [
+        [
+          {
+            "node": "Juntar (só id e documento)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar (só id e documento)": {
+      "main": [
+        [
+          {
+            "node": "Gravar códigos e log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

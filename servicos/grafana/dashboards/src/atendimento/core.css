@@ -86,7 +86,7 @@
 .at-pico b{color:#94C800}
 
 .at-bars{display:flex;flex-direction:column;gap:8px}
-.at-br{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:2px 10px;align-items:center;font-size:12px}
+.at-br{display:grid;grid-template-columns:minmax(0,1fr) minmax(46px,auto);gap:2px 10px;align-items:center;font-size:12px}
 .at-br .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .at-br .n small{color:#7F927F;margin-left:6px;font-size:10.5px}
 .at-br .v{text-align:right;font-family:"JetBrains Mono",Consolas,monospace;font-weight:600}
@@ -103,3 +103,43 @@
 
 @media (max-width:1150px){.at-kpis{grid-template-columns:repeat(3,1fr)}.at-r2{grid-template-columns:1fr}}
 @media (max-width:900px){.at-r1,.at-r3{grid-template-columns:1fr}}
+
+/* ---------- v3: abas, seletores, gráfico combinado, turnos ---------- */
+.at-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px}
+.at-tab{font:inherit;font-size:12px;font-weight:700;letter-spacing:.04em;color:#A6B8A9;background:transparent;border:1px solid #2A3B2D;border-radius:10px;padding:7px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:all .15s}
+.at-tab svg{width:14px;height:14px}
+.at-tab:hover{color:#EAF3E4;border-color:#94C800}
+.at-tab.at-on{background:linear-gradient(145deg,#1F4D27,#16241A);color:#EAF3E4;border-color:#94C800;box-shadow:inset 0 -2px 0 #94C800}
+.at-sel{font:inherit;font-size:11.5px;font-weight:600;color:#EAF3E4;background:#132017;border:1px solid #2A3B2D;border-radius:20px;padding:4px 26px 4px 12px;cursor:pointer;max-width:210px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#94C800 50%),linear-gradient(135deg,#94C800 50%,transparent 50%);background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.at-sel:hover{border-color:#94C800}
+.at-sel.at-ativo{border-color:#94C800;box-shadow:0 0 0 1px #94C800 inset}
+.at-sel option{background:#132017;color:#EAF3E4}
+.at-limpar{font:inherit;font-size:11px;color:#F0B05A;background:none;border:0;cursor:pointer;text-decoration:underline;padding:0 4px}
+.at-r11{grid-template-columns:1fr 1fr}
+.at-r21{grid-template-columns:2fr 1fr}
+.at-r12{grid-template-columns:1fr 2fr}
+.at-full{grid-template-columns:1fr}
+.at-band{font-size:10px;font-weight:700;letter-spacing:.08em}
+.at-lbl{font-family:"JetBrains Mono",Consolas,monospace;font-size:13px;font-weight:700}
+.at-strip{display:grid;gap:2px;margin-top:6px;font-family:"JetBrains Mono",Consolas,monospace;font-size:10.5px}
+.at-strip span{text-align:center;padding:3px 0;border-radius:4px;color:#C9D6CB}
+.at-strip span.h{color:#7F927F;text-align:left;font-family:"Poppins","Segoe UI",Arial,sans-serif;font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding-left:2px;white-space:nowrap}
+.at-turnos{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.at-turno{border:1px solid #2A3B2D;border-radius:12px;padding:12px;background:#132017;box-shadow:inset 0 3px 0 var(--c)}
+.at-turno h4{margin:0 0 2px;font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--c)}
+.at-turno .hh{font-size:10.5px;color:#7F927F;font-family:"JetBrains Mono",Consolas,monospace}
+.at-turno .big{font-family:"JetBrains Mono",Consolas,monospace;font-size:26px;font-weight:700;margin:6px 0 2px}
+.at-turno dl{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:8px 0 0;font-size:11.5px}
+.at-turno dt{color:#A6B8A9}
+.at-turno dd{margin:0;text-align:right;font-family:"JetBrains Mono",Consolas,monospace;font-weight:600}
+.at-alerta{color:#F0B05A}
+.at-aviso{display:flex;gap:10px;align-items:flex-start;font-size:11.5px;color:#C9D6CB;border:1px dashed #3A4F3D;border-radius:10px;padding:10px 12px;background:rgba(240,176,90,.05)}
+.at-aviso b{color:#F0B05A}
+.at-mini{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.at-cmp{font-size:10.5px;color:#A6B8A9;margin-top:2px}
+.at-link{cursor:pointer;text-decoration:underline dotted #5F7A63;text-underline-offset:3px}
+.at-link:hover{color:#94C800}
+.at tr.at-media td{color:#A6B8A9;font-style:italic;border-top:1px solid #2A3B2D}
+.at-tg{display:inline-flex;gap:4px;margin-left:auto}
+@media (max-width:1150px){.at-turnos{grid-template-columns:repeat(2,1fr)}.at-r11,.at-r21,.at-r12{grid-template-columns:1fr}}
+.at-aviso svg{width:18px;height:18px;flex:none;margin-top:1px}
