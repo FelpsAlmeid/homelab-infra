@@ -28,7 +28,7 @@
             {
               "id": "frappeurl",
               "name": "frappeUrl",
-              "value": "http://<frappe-hr>",
+              "value": "https://10.0.10.14",
               "type": "string"
             }
           ]
@@ -50,7 +50,9 @@
         "url": "={{ $('Config').first().json.frappeUrl }}/api/resource/Shift Type",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": {},
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -95,7 +97,9 @@
         "url": "={{ $('Config').first().json.frappeUrl }}/api/resource/Shift Assignment",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": {},
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -177,7 +181,7 @@
     },
     {
       "parameters": {
-        "content": "## frappe_sync_escala (diário 05:30)\n\nLê as **atribuições de turno** ativas do Frappe HR (CT 113) e grava quem trabalha em que horário, de quando a quando. O painel liga o atendente da Opa ao colaborador pelo nome (`v_atendente_colaborador`); se um nome não bater, cadastrar em `opa_atendente_colaborador`.\n\n**Credencial `Frappe HR - Token`** (Header Auth): `Authorization` = `token <api_key>:<api_secret>` de um usuário só leitura.\n\nO turno é deduzido pela entrada: antes de 10h = T1, até 15h = T2, depois = T3; entrada antes das 10h e saída depois das 16h = Integral.",
+        "content": "## frappe_sync_escala (diário 05:30)\n\nLê as **atribuições de turno** ativas do Frappe HR (CT 113) e grava quem trabalha em que horário, de quando a quando. O painel liga o atendente da Opa ao colaborador pelo nome (`v_atendente_colaborador`); se um nome não bater, cadastrar em `opa_atendente_colaborador`.\n\n**Credencial `Frappe HR - Token`** (Header Auth): `Authorization` = `token <api_key>:<api_secret>` do usuário `api.n8n` (papel só de leitura em Shift Assignment e Shift Type, fora do filtro de mês atual).\n\n**Rede:** `https://10.0.10.14` (o certificado tem o IP no SAN; SSL da CA interna ignorado no nó). Liberar 443 de 10.0.10.10 no `113.fw` e a saída no `108.fw`.\n\nO turno é deduzido pela entrada: antes de 10h = T1, até 15h = T2, depois = T3; entrada antes das 10h e saída depois das 16h = Integral.",
         "height": 420,
         "width": 520,
         "color": 5
