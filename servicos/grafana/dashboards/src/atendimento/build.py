@@ -19,13 +19,14 @@ VISAO_SQL = v2["SQL"]
 
 
 def var_query(nome, rotulo, sql, padrao=None):
-    cur = {"selected": True, "text": padrao, "value": padrao} if padrao else {"selected": True, "text": ["All"], "value": ["$__all"]}
+    cur = {"selected": True, "text": [padrao], "value": [padrao]} if padrao else {"selected": True, "text": ["All"], "value": ["$__all"]}
     return {"name": nome, "label": rotulo, "type": "query", "datasource": DS, "query": sql, "definition": sql,
-            "refresh": 1, "multi": False, "includeAll": True, "allValue": "'__all'", "hide": 2, "sort": 1, "current": cur}
+            "refresh": 1, "multi": True, "includeAll": True, "allValue": "'__all'", "hide": 2, "sort": 1, "current": cur}
 
 
 def var_custom(nome, rotulo, valores):
-    return {"name": nome, "label": rotulo, "type": "custom", "query": ",".join(valores), "multi": False,
+    # multi = True para o Grafana sempre pôr aspas no valor (com multi = False ele interpola sem aspas)
+    return {"name": nome, "label": rotulo, "type": "custom", "query": ",".join(valores), "multi": True,
             "includeAll": True, "allValue": "'__all'", "hide": 2,
             "options": [{"text": v, "value": v, "selected": False} for v in valores],
             "current": {"selected": True, "text": ["All"], "value": ["$__all"]}}
