@@ -243,6 +243,14 @@ Página inicial do navegador dos PCs do suporte, para achar a causa de um proble
 - [ ] Segunda ferramenta: detalhe de um host
 - [ ] Fluxos de escrita com aprovação humana
 
+## MCP-HUB (CT 119)
+
+- [x] Ferramentas de migração de OLT (`ixc_migracao_*`, 30/12/2026): retrato da rota, desautorizar e autorizar com prévia e confirmação, até 16 ONUs por lote, parada após 2 falhas seguidas; sem dados de localização
+- [x] Teste real com 1 ONU: desautorizada, vista nas pendentes, autorizada de volta e reconectada
+- [ ] Instalar o ajuste que confere o resultado nas pendentes quando o IXC não confirma a ação
+- [ ] Testar um lote (uma caixa) antes de migrar uma rota inteira
+- [ ] Conferir registros antigos na OLT antes de migrar (causam "onu already exist")
+
 ## Consolidação (final do projeto)
 
 Rodada de testes de segurança e de uso no dia a dia, antes de considerar o projeto concluído.

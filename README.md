@@ -34,12 +34,15 @@ flowchart LR
         PE <-->|"SSE · token"| OBS
       end
 
+      HUB["CT 119 · MCP-HUB<br/>ferramentas para o Claude"]
+
       MDM["VM 112 · Headwind MDM<br/>celulares corporativos (teste)"]
       RH["CT 113 · Frappe HR<br/>escalas e RH (piloto)"]
 
       S -->|"pasta lives"| OBS
     end
 
+    HUB -->|"API IXC · escrita com prévia + confirmação"| IXC["IXC Provedor"]
     O <-.->|"túnel WireGuard dedicado"| WG
     OPA["Plataforma de atendimento<br/>(Opa Suite, API)"] -->|"HTTPS · token só leitura"| N8
     WG --> NOC
@@ -113,6 +116,7 @@ Proxmox VE 9 · Debian 13 · LXC · Docker · Ollama · OpenClaw · n8n · Grafa
 | IA local de volta (host antigo formatado em 17/11; agente sem LLM) | ⏳ |
 | Grafana para o NOC ([CT 114](servicos/grafana/README.md)) — Zabbix somente leitura | ✅ |
 | Atendimento: plataforma de atendimento → n8n → Postgres central ([CT 115](servicos/postgres-noc/README.md)) → [painel executivo](servicos/grafana/README.md#atendimento-ao-cliente--opa-suite) para a diretoria | ✅ |
+| MCP-HUB (CT 119): migração de ONUs entre OLTs pelo IXC, testada com 1 ONU em 30/12/2026 | 🔄 |
 | Acesso da diretoria ao Grafana (contas Viewer + publicação no proxy) | ⏳ |
 
 Legenda: ✅ concluído · 🔄 em andamento · ⏳ pendente. Atualizado em 27/11/2026.
