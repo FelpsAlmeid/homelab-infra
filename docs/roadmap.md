@@ -247,7 +247,7 @@ Página inicial do navegador dos PCs do suporte, para achar a causa de um proble
 
 - [x] Ferramentas de migração de OLT (`ixc_migracao_*`, 30/12/2026): retrato da rota, desautorizar e autorizar com prévia e confirmação, até 16 ONUs por lote, parada após 2 falhas seguidas; sem dados de localização
 - [x] Teste real com 1 ONU: desautorizada, vista nas pendentes, autorizada de volta e reconectada
-- [ ] Instalar o ajuste que confere o resultado nas pendentes quando o IXC não confirma a ação
+- [x] Ajuste que confere o resultado nas pendentes quando o IXC não confirma a ação (instalado em 30/12)
 - [ ] Testar um lote (uma caixa) antes de migrar uma rota inteira
 - [ ] Conferir registros antigos na OLT antes de migrar (causam "onu already exist")
 
